@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Talk Bridge icon: a coral and a teal speech bubble on sun yellow. Everything sits inside the centre so round masks don't cut it. -->
+  <rect width="512" height="512" fill="#FFD84A"/>
+  <g stroke="#231346" stroke-width="14" stroke-linejoin="round">
+    <path d="M124 136h156a36 36 0 0 1 36 36v84a36 36 0 0 1-36 36h-84l-50 42v-42h-22a36 36 0 0 1-36-36v-84a36 36 0 0 1 36-36z" fill="#FF8566"/>
+    <path d="M388 226H250a36 36 0 0 0-36 36v72a36 36 0 0 0 36 36h66l48 40v-40h24a36 36 0 0 0 36-36v-72a36 36 0 0 0-36-36z" fill="#2FD3C0"/>
+  </g>
+  <g fill="#231346" font-family="PingFang TC, Heiti TC, Arial, sans-serif" font-weight="700" text-anchor="middle">
+    <text x="148" y="214" font-size="68">話</text>
+    <text x="319" y="330" font-size="84" font-family="Arial Rounded MT Bold, Arial, sans-serif">A</text>
+  </g>
+</svg>
