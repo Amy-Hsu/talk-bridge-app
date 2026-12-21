@@ -1022,9 +1022,10 @@ const TB = window.TalkBridge;
 if (!TB) return;
 const S = TB.state, ui = TB.ui, LANGS = TB.langs, T = TB.words;
 
+const VERSION = '2';            // shown in Settings and in the problem report: raise it with each public update
 const API = 'https://generativelanguage.googleapis.com/v1beta';
-const MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
-const K_KEY = 'tb-ai-key', K_MODEL = 'tb-ai-model', K_THINK = 'tb-ai-think', K_SHARED = 'gt-gemini-key';
+const MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-helium'];
+const K_KEY = 'tb-ai-key', K_MODEL = 'tb-ai-model', K_THINK = 'tb-ai-think', K_API = 'tb-ai-api', K_SHARED = 'gt-gemini-key';
 
 /* ---------- words ---------- */
 const W = {
@@ -1039,7 +1040,10 @@ const W = {
     keyGone: 'The key was removed from this device.',
     keyFine: 'The key is kept on this device only and is sent only to Google. On Google’s free plan, what you send may be used to improve its products, so keep private details out of it.',
     needKey: 'Add your AI key to start translating.', badKey: 'The AI key wasn’t accepted. Check it here.',
-    heardNothing: 'I didn’t catch any words. Tap the mic and try again.', aiQuota: 'Google’s free limit was reached for now. Wait a minute and try again.',
+    heardNothing: 'I didn’t catch any words. Tap the mic and try again, a little closer to the phone.',
+    micSilent: 'The microphone sent no sound. Close other apps that use the mic, reload this page and try again.',
+    aiSlow: 'Google’s AI took too long to answer. Check your connection and try again.',
+    reportRow: 'Problem report', reportHint: 'If something fails, copy this and send it to whoever looks after the app. It holds no key and no conversation.', reportCopy: 'Copy', reportCopied: 'Report copied', reportSelect: 'Copying isn’t possible here. Select the text in the box instead.', aiQuota: 'Google’s free limit was reached for now. Wait a minute and try again.',
     aiNet: 'No internet connection.', aiFail: 'Google’s AI didn’t answer. Try again.', keyRow: 'AI key', keyRowHint: 'Stored on this device only.', change: 'Change',
     privacy: 'What you say or type is sent to Google’s AI to be turned into text and translated, using your own key. Your key and settings stay on this device, and the conversation is not kept once you close the page.',
     noMic: 'The mic can’t be used in this view. Open the page in Safari or Chrome at its https address, or type instead.'
@@ -1055,7 +1059,10 @@ const W = {
     keyGone: '金鑰已從這台裝置移除。',
     keyFine: '金鑰只存在這台裝置,只會傳給 Google。使用 Google 免費方案時,你傳送的內容可能被用來改進產品,所以請不要說出私密資料。',
     needKey: '先加入你的 AI 金鑰,才能開始翻譯。', badKey: 'AI 金鑰沒有通過,請在這裡檢查。',
-    heardNothing: '沒有聽到說話的聲音,請按麥克風再試一次。', aiQuota: '已達 Google 免費額度的上限,請等一分鐘再試。',
+    heardNothing: '沒有聽到說話的聲音,請靠近手機一點,再按麥克風試一次。',
+    micSilent: '麥克風沒有送出聲音。請關掉其他正在用麥克風的 App,重新整理這個頁面後再試。',
+    aiSlow: 'Google 的 AI 回應太久了,請檢查網路後再試。',
+    reportRow: '問題報告', reportHint: '如果有問題,把這段文字複製給維護 App 的人。裡面沒有金鑰,也沒有對話內容。', reportCopy: '複製', reportCopied: '已複製報告', reportSelect: '這裡無法複製,請直接選取框內的文字。', aiQuota: '已達 Google 免費額度的上限,請等一分鐘再試。',
     aiNet: '沒有網路連線。', aiFail: 'Google 的 AI 沒有回應,請再試一次。', keyRow: 'AI 金鑰', keyRowHint: '只存在這台裝置。', change: '更換',
     privacy: '你說的話和打的字會傳給 Google 的 AI 轉成文字並翻譯,用的是你自己的金鑰。金鑰和設定只存在這台裝置,關閉頁面後對話不會保留。',
     noMic: '這個畫面不能用麥克風。請用 Safari 或 Chrome 開啟 https 網址,或改用打字。'
@@ -1077,6 +1084,26 @@ function modelOrder(){
   return /^[A-Za-z0-9._-]{3,80}$/.test(saved) ? [saved].concat(MODELS.filter(m => m !== saved)) : MODELS.slice();
 }
 
+/* ---------- problem report: what happened, without the key or the words ---------- */
+const diagLog = [];
+function diag(what, data){
+  try {
+    diagLog.push(new Date().toISOString().slice(11, 19) + ' ' + what + (data === undefined ? '' : ' ' + (typeof data === 'string' ? data : JSON.stringify(data))));
+    if (diagLog.length > 60) diagLog.shift();
+  } catch (e) {}
+}
+const brief = e => { e = e || {}; return {http: e.http, status: e.status, msg: e.message ? String(e.message).slice(0, 140) : undefined, network: e.network, timeout: e.timeout, cancelled: e.cancelled}; };
+function report(){
+  let voices = '?', home = false;
+  try { voices = String((speechSynthesis.getVoices() || []).length); } catch (e) {}
+  try { home = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches; } catch (e) {}
+  return ['Talk Bridge report, version ' + VERSION + ', ' + new Date().toISOString().slice(0, 10), navigator.userAgent,
+    'languages ' + S.me + ' / ' + S.them + ', home-screen app ' + home + ', voices ' + voices,
+    'key ' + (getKey() ? 'set' : 'missing') + ', model ' + (ls.get(K_MODEL) || '-') + ', api ' + (ls.get(K_API) || '-') + ', think ' + (ls.get(K_THINK) || '-')
+  ].concat(diagLog.length ? diagLog : ['(nothing recorded yet)']).join('\n');
+}
+const detail = e => { e = e || {}; return e.http ? ' (' + e.http + (e.status ? ' ' + e.status : '') + ')' : ''; };
+
 /* ---------- asking Google's AI ---------- */
 function apiError(http, body){
   let e = Array.isArray(body) ? body[0] : body;
@@ -1092,11 +1119,12 @@ function callApi(path, key, payload, signal){
   }).then(resp => resp.text().then(txt => {
     let body = null;
     try { body = JSON.parse(txt); } catch (e) {}
-    if (!resp.ok) throw apiError(resp.status, body);
+    if (!resp.ok) { const err = apiError(resp.status, body); diag('google ' + path.split('?')[0], brief(err)); throw err; }
     if (body == null) throw {http: resp.status, status: 'BAD_BODY', message: ''};
     return body;
   }), err => {
     if (err && err.name === 'AbortError') throw {cancelled: true};
+    diag('google unreachable ' + path.split('?')[0], String(err && err.message).slice(0, 100));
     throw {network: true};
   });
 }
@@ -1117,7 +1145,7 @@ function readInteraction(body){
 /* Current API (Interactions). store:false asks Google not to keep the request for later retrieval. */
 async function askInteractions(key, model, q){
   const input = [{type: 'text', text: q.text}];
-  if (q.audio) input.push({type: 'audio', data: q.audio, mime_type: 'audio/wav'});
+  if (q.audio) input.push({type: 'audio', data: q.audio, mime_type: q.mime || 'audio/wav'});
   const body = {model, store: false, input};
   if (q.schema) body.response_format = {type: 'text', mime_type: 'application/json', schema: q.schema};
   if (ls.get(K_THINK) !== '0') {
@@ -1136,7 +1164,7 @@ async function askInteractions(key, model, q){
 /* Older API (generateContent), still served: used only if the current one rejects the request shape. */
 async function askGenerate(key, model, q){
   const parts = [{text: q.text}];
-  if (q.audio) parts.push({inline_data: {mime_type: 'audio/wav', data: q.audio}});
+  if (q.audio) parts.push({inline_data: {mime_type: q.mime || 'audio/wav', data: q.audio}});
   const payload = {contents: [{role: 'user', parts}]};
   if (q.schema) payload.generationConfig = {responseMimeType: 'application/json'};
   const body = await callApi('/models/' + encodeURIComponent(model) + ':generateContent', key, payload, q.signal);
@@ -1146,23 +1174,44 @@ async function askGenerate(key, model, q){
   if (!out) throw {http: 200, status: 'EMPTY', message: String((c && c.finishReason) || (body.promptFeedback && body.promptFeedback.blockReason) || '')};
   return out;
 }
+async function askModel(key, model, q){
+  let refused = false;
+  if (ls.get(K_API) !== 'g') {
+    try { return await askInteractions(key, model, q); }
+    catch (e) { if (isFinal(e)) throw e; refused = true; }
+  }
+  const out = await askGenerate(key, model, q);
+  if (refused) ls.set(K_API, 'g');           // the newer API refused this shape and the older one took it
+  return out;
+}
 async function ask(q){
   const key = getKey();
   if (!key) throw {noKey: true};
-  let last;
-  for (const model of modelOrder()) {
-    try {
-      let out;
-      try { out = await askInteractions(key, model, q); }
-      catch (e) { if (isFinal(e)) throw e; out = await askGenerate(key, model, q); }
-      if (ls.get(K_MODEL) !== model) ls.set(K_MODEL, model);
-      return out;
-    } catch (e) {
-      last = e;
-      if (!e || !isMissingModel(e)) throw e;      // only a missing model moves on to the next one
+  const ctl = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, 30000);
+  if (q.signal) { if (q.signal.aborted) ctl.abort(); else q.signal.addEventListener('abort', () => ctl.abort(), {once: true}); }
+  const qq = Object.assign({}, q, {signal: ctl.signal});
+  const t0 = performance.now();
+  try {
+    let first = null, quota = null;
+    for (const model of modelOrder()) {
+      try {
+        const out = await askModel(key, model, qq);
+        if (ls.get(K_MODEL) !== model) ls.set(K_MODEL, model);
+        diag('answer', {model, ms: Math.round(performance.now() - t0), audio: !!q.audio, chars: out.length});
+        return out;
+      } catch (e) {
+        if (!e || e.cancelled || e.network || isKeyError(e)) throw e;     // the next model would fail the same way
+        first = first || e;
+        if (isQuota(e)) quota = quota || e;       // a model outside the free plan answers "limit reached": try the others
+      }
     }
-  }
-  throw last;
+    throw quota || first;
+  } catch (e) {
+    if (timedOut) { diag('timeout after 30 s'); throw {network: true, timeout: true}; }
+    throw e;
+  } finally { clearTimeout(timer); }
 }
 function parseLoose(txt){
   txt = String(txt).trim();
@@ -1190,6 +1239,7 @@ function sample(prompt, opts){
       catch (e) {
         e = e || {};
         if (e.cancelled) throw {code: 'cancelled', message: ''};
+        diag('typed line failed', brief(e));
         if (e.noKey) { openKey(w('needKey')); throw {code: 'no_key', message: ''}; }
         if (e.network) throw {code: 'network', message: ''};
         if (isKeyError(e)) { openKey(w('badKey'), e.message); throw {code: 'bad_key', message: e.message}; }
@@ -1245,10 +1295,24 @@ function wavBase64(pcm, rate){
 
 let actx = null;
 function audioCtx(){
-  if (!actx) { const C = window.AudioContext || window.webkitAudioContext; actx = new C(); }
-  if (actx.state === 'suspended') { try { Promise.resolve(actx.resume()).catch(() => {}); } catch (e) {} }
+  if (!actx || actx.state === 'closed') { const C = window.AudioContext || window.webkitAudioContext; actx = new C(); }
+  if (actx.state !== 'running') { try { Promise.resolve(actx.resume()).catch(() => {}); } catch (e) {} }   // 'suspended', or 'interrupted' on iPhones
   return actx;
 }
+
+function blobBase64(blob){
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => { const d = String(fr.result); res(d.slice(d.indexOf(',') + 1)); };
+    fr.onerror = () => rej(new Error('read failed'));
+    fr.readAsDataURL(blob);
+  });
+}
+function decodeAudio(buf){
+  const ctx = actx || new (window.AudioContext || window.webkitAudioContext)();
+  return new Promise((res, rej) => { const p = ctx.decodeAudioData(buf, res, rej); if (p && p.catch) p.catch(rej); });
+}
+function peakOf(a){ let pk = 0; for (let i = 0; i < a.length; i++) { const x = a[i] < 0 ? -a[i] : a[i]; if (x > pk) pk = x; } return pk; }
 
 const dictation = (() => {
   const on = {p: [], f: [], s: []};
@@ -1258,55 +1322,123 @@ const dictation = (() => {
 
   function feed(s, data){
     if (s.done) return;
+    s.calls++;
     s.chunks.push(new Float32Array(data)); s.n += data.length;
-    let sum = 0;
-    for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
-    const rms = Math.sqrt(sum / data.length), now = performance.now(), age = now - s.t0;
-    s.floor = Math.min(s.floor * 1.002, Math.max(rms, 0.0008));          // slow-rising estimate of the room's hum
-    // Voice = clearly above the hum. The bar is capped so a turn that starts mid-word still counts.
-    if (rms > Math.min(0.05, Math.max(0.015, s.floor * 3))) {
+    let sum = 0, pk = 0;
+    for (let i = 0; i < data.length; i++) { const x = data[i]; sum += x * x; const a = x < 0 ? -x : x; if (a > pk) pk = a; }
+    if (pk > s.peak) s.peak = pk;
+    const rms = Math.sqrt(sum / data.length), now = performance.now();
+    s.floor = Math.min(s.floor * 1.002, Math.max(rms, 0.0003));          // slow-rising estimate of the room's hum
+    // Voice = clearly above the hum. Phones can deliver very quiet sound, so the bar starts low; it is capped
+    // so a turn that starts mid-word still counts.
+    if (rms > Math.min(0.05, Math.max(0.004, s.floor * 3))) {
       if (++s.run >= 2) {
         s.heard = true; s.lastVoice = now;
         if (now - s.lastEmit > 400) { s.lastEmit = now; emit(on.p, {text: '…'}); }
       }
     } else s.run = 0;
-    if ((S.autoStop && s.heard && now - s.lastVoice > 1400) || (!s.heard && age > 10000) || age > 45000) stop();
+    if (S.autoStop && s.heard && now - s.lastVoice > 1400) stop();
   }
-  function teardown(s){
+  function wire(s, ctx){
+    s.source = ctx.createMediaStreamSource(s.stream);
+    s.node = ctx.createScriptProcessor(4096, 1, 1);
+    s.node.onaudioprocess = ev => feed(s, ev.inputBuffer.getChannelData(0));
+    s.source.connect(s.node); s.node.connect(ctx.destination);
+    s.rate = ctx.sampleRate;
+  }
+  function unwire(s){
     try { if (s.node) { s.node.onaudioprocess = null; s.node.disconnect(); } } catch (e) {}
     try { if (s.source) s.source.disconnect(); } catch (e) {}
+    s.node = s.source = null;
+  }
+  function tick(s){                    // runs on a timer, so it still works when the phone delivers no sound at all
+    if (s.done || session !== s) return;
+    const age = performance.now() - s.t0;
+    if (!s.calls && age > 1200 && !s.rewired) {
+      s.rewired = 1; diag('no sound arriving; waking the audio engine', {ctx: actx && actx.state});
+      try { Promise.resolve(actx.resume()).catch(() => {}); } catch (e) {}
+    } else if (!s.calls && age > 2600 && s.rewired === 1) {
+      s.rewired = 2; diag('still none; starting a new audio engine');
+      try { unwire(s); try { actx.close(); } catch (e) {} actx = null; wire(s, audioCtx()); } catch (e) { diag('new audio engine failed', String(e)); }
+    }
+    if ((!s.heard && age > 10000) || age > 45000) stop();
+  }
+  function stopRecorder(s){
+    const mr = s.rec;
+    if (!mr) return Promise.resolve(null);
+    return new Promise(res => {
+      let done = false;
+      const end = () => {
+        if (done) return; done = true;
+        try { res(s.recChunks.length ? new Blob(s.recChunks, {type: mr.mimeType || s.recChunks[0].type || 'audio/mp4'}) : null); } catch (e) { res(null); }
+      };
+      mr.onstop = end;
+      try { if (mr.state !== 'inactive') mr.stop(); else end(); } catch (e) { end(); }
+      setTimeout(end, 1200);
+    });
+  }
+  function teardown(s){
+    clearInterval(s.timer);
+    unwire(s);
     try { if (s.stream) s.stream.getTracks().forEach(tr => tr.stop()); } catch (e) {}     // lets the phone's speaker go back to full volume
     try { if (actx && actx.state === 'running') Promise.resolve(actx.suspend()).catch(() => {}); } catch (e) {}
   }
   async function finish(s){
     emit(on.p, {text: ''});
-    if (!s.heard || s.n / s.rate < 0.35) return;
-    const d = downsample(s.chunks, s.n, s.rate, 16000);
+    const blob = await stopRecorder(s);            // the backup recording, flushed before the mic is released
+    teardown(s);
+    const secs = s.n / (s.rate || 1);
+    diag('turn', {secs: +secs.toFixed(1), calls: s.calls, peak: +s.peak.toFixed(4), hum: +s.floor.toFixed(4), voice: s.heard, backup: blob ? blob.size : 0, type: blob ? blob.type : ''});
+    let pcm = null, rate = 0, raw = null, peak = s.peak;
+    if (s.n && s.peak >= 0.0008) { const d = downsample(s.chunks, s.n, s.rate, 16000); pcm = d.pcm; rate = d.rate; }
+    else if (blob && blob.size > 1500) {            // the live sound was missing or silent: use the backup recording
+      try {
+        const ab = await decodeAudio(await blob.arrayBuffer());
+        const ch = ab.getChannelData(0);
+        peak = peakOf(ch);
+        diag('backup decoded', {secs: +ab.duration.toFixed(1), peak: +peak.toFixed(4)});
+        if (peak >= 0.0008) { const d = downsample([ch], ch.length, ab.sampleRate, 16000); pcm = d.pcm; rate = d.rate; }
+      } catch (e) { diag('backup could not be decoded; sending it as recorded', String(e && e.message).slice(0, 80)); raw = blob; }
+    }
     s.chunks = null;
+    if (!pcm && !raw) {
+      if (secs > 0.6 || (blob && blob.size > 1500) || !s.calls) ui.toast(w('micSilent'), 8000);
+      return;
+    }
+    if (pcm) {
+      if (pcm.length / rate < 0.4) return;                                   // a slip of the finger
+      if (!s.heard && peak < 0.004 && s.calls) { ui.toast(w('heardNothing'), 6000); return; }
+      if (peak > 0 && peak < 0.6) { const g = Math.min(0.9 / peak, 40); for (let i = 0; i < pcm.length; i++) pcm[i] *= g; }   // quiet phone mics
+    }
     const A = LANGS[s.src], B = LANGS[s.dst];
     try {
-      const j = parseLoose(await ask({text: audioPrompt(A, B), audio: wavBase64(d.pcm, d.rate), schema: SCHEMA}));
+      const audio = pcm ? wavBase64(pcm, rate) : await blobBase64(raw);
+      const mime = pcm ? 'audio/wav' : (String(raw.type).split(';')[0] || 'audio/mp4');
+      const j = parseLoose(await ask({text: audioPrompt(A, B), audio, mime, schema: SCHEMA}));
       const heard = String((j && j.heard) || '').trim(), tr = String((j && j.translation) || '').trim();
-      if (!heard) { ui.toast(w('heardNothing')); return; }
+      diag('words', {heard: heard.length, translation: tr.length});
+      if (!heard) { ui.toast(w('heardNothing'), 6000); return; }
       if (tr) memo.set(heard, {tr, a: A.ai, b: B.ai});
       emit(on.f, {text: heard});
     } catch (e) {
       e = e || {};
+      diag('turn failed', brief(e));
       if (e.noKey) openKey(w('needKey'));
-      else if (e.network) ui.toast(w('aiNet'));
+      else if (e.timeout) ui.toast(w('aiSlow'), 8000);
+      else if (e.network) ui.toast(w('aiNet'), 8000);
       else if (isKeyError(e)) openKey(w('badKey'), e.message);
-      else if (isQuota(e)) ui.toast(w('aiQuota'), 6000);
-      else ui.toast(w('aiFail'));
+      else if (isQuota(e)) ui.toast(w('aiQuota') + detail(e), 8000);
+      else ui.toast(w('aiFail') + detail(e), 8000);
     }
   }
   function start(opts){
     if (state === 'listening' || state === 'starting' || pending) return Promise.resolve();
     if (!getKey()) { openKey(w('needKey')); return Promise.reject({code: 'dismissed', message: 'no key yet'}); }
-    let ctx;
-    try { ctx = audioCtx(); } catch (e) { return Promise.reject({code: 'upstream_error', message: 'no audio'}); }
+    try { audioCtx(); } catch (e) { diag('no audio engine', String(e)); return Promise.reject({code: 'upstream_error', message: 'no audio'}); }
     const say = opts && opts.language;
     const src = LANGS[S.me].say === say ? S.me : S.them, dst = src === S.me ? S.them : S.me;
-    const my = pending = {cancel: false, done: false, chunks: [], n: 0, heard: false, run: 0, t0: 0, lastVoice: 0, lastEmit: 0, floor: 1, src, dst, rate: ctx.sampleRate, stream: null, source: null, node: null};
+    const my = pending = {cancel: false, done: false, chunks: [], n: 0, calls: 0, peak: 0, heard: false, run: 0, t0: 0, lastVoice: 0, lastEmit: 0, floor: 1, rewired: 0, timer: 0,
+      src, dst, rate: 0, stream: null, source: null, node: null, rec: null, recChunks: []};
     return finishing.then(() => {                       // the last turn's words are delivered before this one opens
       if (my.cancel) throw {code: 'stopped', message: ''};
       pending = null; session = my;
@@ -1314,16 +1446,25 @@ const dictation = (() => {
       return navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}}).then(stream => {
         if (my.cancel || session !== my) { stream.getTracks().forEach(tr => tr.stop()); throw {code: 'stopped', message: ''}; }
         my.stream = stream;
-        my.rate = ctx.sampleRate;
-        my.source = ctx.createMediaStreamSource(stream);
-        my.node = ctx.createScriptProcessor(4096, 1, 1);
-        my.node.onaudioprocess = ev => feed(my, ev.inputBuffer.getChannelData(0));
-        my.source.connect(my.node); my.node.connect(ctx.destination);
+        const ctx = audioCtx();                         // opening the mic can pause the audio engine on phones: wake it again
+        wire(my, ctx);
+        try {
+          if (window.MediaRecorder) {
+            my.rec = new MediaRecorder(stream);
+            my.rec.ondataavailable = ev => { if (ev.data && ev.data.size) my.recChunks.push(ev.data); };
+            my.rec.start();
+          }
+        } catch (e) { my.rec = null; diag('no backup recorder', String(e && e.message).slice(0, 80)); }
         my.t0 = my.lastVoice = performance.now();
+        my.timer = setInterval(() => tick(my), 400);
+        let track = {};
+        try { track = stream.getAudioTracks()[0].getSettings() || {}; } catch (e) {}
+        diag('mic open', {engine: ctx.state, rate: ctx.sampleRate, micRate: track.sampleRate, backup: my.rec ? my.rec.mimeType : 'none', lang: say});
         set('listening');
       }, err => {
         const name = (err && err.name) || '';
         const code = name === 'NotAllowedError' || name === 'SecurityError' ? 'not_granted' : 'upstream_error';
+        diag('mic refused', name + ' ' + String(err && err.message).slice(0, 80));
         if (session === my) session = null;
         set('idle', code);
         throw {code, message: name};
@@ -1336,9 +1477,9 @@ const dictation = (() => {
     if (!s || state === 'idle' || state === 'finishing') return finishing;
     if (state === 'starting') { s.cancel = true; session = null; set('idle', 'stopped'); return Promise.resolve(); }
     s.done = true; session = null;
-    teardown(s);
+    clearInterval(s.timer);
     set('finishing');
-    finishing = finish(s).then(() => {}, () => {}).then(() => { set('idle', 'stopped'); });
+    finishing = finish(s).then(() => {}, e => { diag('finish crashed', String(e && e.message)); teardown(s); }).then(() => { set('idle', 'stopped'); });
     return finishing;
   }
   return {
@@ -1359,7 +1500,8 @@ css.textContent = '.keysteps{margin:0 0 14px;padding-left:1.3em;display:flex;fle
   '.keyshow input{width:20px;height:20px}' +
   '.keystatus{min-height:1.4em;margin:10px 2px 0;font-weight:650}' +
   '.keydetail{margin:4px 2px 0;font-size:.82rem;color:var(--ink-soft);overflow-wrap:anywhere}' +
-  '.sheet.key{z-index:21}.scrim.key{z-index:20}';
+  '.sheet.key{z-index:21}.scrim.key{z-index:20}' +
+  '.reportbox{display:block;width:100%;margin:8px 0 0;font:12px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);background:rgba(35,19,70,.06);border:0;border-radius:12px;padding:10px;resize:vertical}';
 document.head.append(css);
 
 let keyEls = null, removeArmed = false;
@@ -1438,6 +1580,15 @@ TB.hooks.settings = body => {
   body.append(ui.h('div', {class: 'srow'},
     ui.h('div', {class: 'lab'}, ui.h('b', null, w('keyRow')), ui.h('small', null, w('keyRowHint'))),
     ui.h('button', {type: 'button', class: 'ghost', id: 'tb-key-change', onclick: () => openKey()}, w('change'))));
+  const box = ui.h('textarea', {class: 'reportbox', id: 'tb-report', rows: '5', readonly: true, 'aria-label': w('reportRow')});
+  box.value = report();
+  body.append(ui.h('div', {class: 'srow'},
+    ui.h('div', {class: 'lab'}, ui.h('b', null, w('reportRow')), ui.h('small', null, w('reportHint'))),
+    ui.h('button', {type: 'button', class: 'ghost', id: 'tb-report-copy', onclick: () => {
+      let p;
+      try { p = navigator.clipboard.writeText(box.value); } catch (e) { p = Promise.reject(e); }
+      Promise.resolve(p).then(() => ui.toast(w('reportCopied'), 2500), () => { ui.toast(w('reportSelect'), 5000); try { box.focus(); box.select(); } catch (e) {} });
+    }}, w('reportCopy'))), box, ui.h('p', {class: 'fine', id: 'tb-version'}, 'Version ' + VERSION));
 };
 
 const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.AudioContext || window.webkitAudioContext));
@@ -1458,6 +1609,7 @@ addEventListener('pointerdown', stayAwake, {once: true});
 document.addEventListener('visibilitychange', stayAwake);
 
 TB.keyScreen = openKey;
+TB.report = report;
 })();
 </script>
 </body>

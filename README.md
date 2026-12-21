@@ -45,6 +45,7 @@ A two-way live translator for a face-to-face conversation. Each person picks a l
 | 「已達 Google 免費額度的上限」 | 等一分鐘再試。免費方案每分鐘和每天都有次數限制。 |
 | 有翻譯但沒有聲音 | 檢查靜音開關和音量,確認黃色橫條的喇叭是開的。裝置沒有該語言的語音時只會顯示文字(iPhone 沒有冰島文語音)。 |
 | 說完沒有自動送出 | 環境太吵時,請再按一次麥克風手動結束。 |
+| 還是不行 | 到 設定 → 問題報告 → 複製,把那段文字傳給維護 App 的人。裡面沒有金鑰,也沒有對話內容。 |
 
 ## English quick guide
 
@@ -81,6 +82,7 @@ A two-way live translator for a face-to-face conversation. Each person picks a l
 | "Google's free limit was reached" | Wait a minute and try again. The free plan limits requests per minute and per day. |
 | Translation shows but there is no sound | Check the silent switch and the volume, and that the speaker on the yellow bar is on. A language is read aloud only if the device has a voice for it (iPhones have none for Icelandic). |
 | It doesn't send after you stop talking | In a noisy place, tap the mic again to end the turn yourself. |
+| It still doesn't work | Settings → Problem report → Copy, and send that text to whoever looks after the app. It holds no key and no conversation. |
 
 ## Privacy 隱私
 
