@@ -298,7 +298,7 @@ const T = {
     e_refused:'The AI declined to translate this line.',
     e_off:'Translation isn’t allowed for this page. Check the page’s Permissions menu, then reload.',
     e_none:'The translator isn’t connected in this view.',
-    e_key:'Add your AI key in Settings to translate.', e_badkey:'The AI key wasn’t accepted. Check it in Settings.', e_net:'No internet connection. Try again when you’re back online.',
+    e_slow:'The AI took too long to answer. Try again.', e_key:'Add your AI key in Settings to translate.', e_badkey:'The AI key wasn’t accepted. Check it in Settings.', e_net:'No internet connection. Try again when you’re back online.',
     noVoiceFor:'This device has no {lang} voice, so those lines are shown but not read aloud.',
     m_denied:'Mic access was declined, so the mic button is off. Typing still works.',
     m_unavail:'Voice input isn’t offered for {lang} here. Type instead.',
@@ -329,7 +329,7 @@ const T = {
     e_refused:'AI 沒有翻譯這一句。',
     e_off:'這個頁面還不能使用翻譯。請到頁面的「權限」選單檢查,然後重新整理。',
     e_none:'這個畫面沒有連上翻譯功能。',
-    e_key:'請先到「設定」加入你的 AI 金鑰才能翻譯。', e_badkey:'AI 金鑰沒有通過,請到「設定」檢查。', e_net:'沒有網路連線,連上網路後再試一次。',
+    e_slow:'AI 回應太久了,請再試一次。', e_key:'請先到「設定」加入你的 AI 金鑰才能翻譯。', e_badkey:'AI 金鑰沒有通過,請到「設定」檢查。', e_net:'沒有網路連線,連上網路後再試一次。',
     noVoiceFor:'這台裝置沒有{lang}的語音,所以只會顯示文字,不會朗讀。',
     m_denied:'麥克風沒有獲得允許,所以按鈕已關閉。還是可以打字。',
     m_unavail:'這裡不支援{lang}的語音輸入,請改用打字。',
@@ -509,6 +509,7 @@ function errText(m){
     case 'no_key': return t('e_key');
     case 'bad_key': return t('e_badkey');
     case 'network': return t('e_net');
+    case 'slow': return t('e_slow');
     default: return t('e_generic');
   }
 }
@@ -519,6 +520,7 @@ function bubbleOut(m){
   el.append(h('p', {class: 'own', lang: m.srcLang}, m.text));
   if (m.state === 'error') {
     el.append(h('p', {class: 'warn'}, errText(m)));
+    if (hooks.showDetail && m.detail) el.append(h('p', {class: 'sent'}, String(m.detail).slice(0, 200)));
     if (canRetry(m)) el.append(h('button', {type: 'button', class: 'mini', onclick: () => retry(m)}, h('span', {html: ICON.retry}), t('retry')));
   } else if (m.srcLang !== m.dstLang) {
     el.append(h('p', {class: 'sent', lang: m.dstLang, 'data-tr': m.id}, m.tr || '…'));
@@ -656,7 +658,7 @@ function retry(m){
   m.state = 'queued'; m.err = null; m.reason = null; m.tr = '';
   queue.push(m); renderFeeds(); pump();
 }
-function fail(m, code, reason){ m.state = 'error'; m.err = code; m.reason = reason || null; m.tr = ''; }
+function fail(m, code, reason, detail){ m.state = 'error'; m.err = code; m.reason = reason || null; m.detail = detail || ''; m.tr = ''; }
 
 async function pump(){
   if (busy) return;
@@ -693,7 +695,7 @@ async function translate(m){
   } catch (e) {
     const code = (e && e.code) || 'upstream_error';
     if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'].includes(code)) translatorOff = true;
-    fail(m, code, e && e.reason);
+    fail(m, code, e && e.reason, e && e.message);
   }
 }
 
@@ -1022,7 +1024,7 @@ const TB = window.TalkBridge;
 if (!TB) return;
 const S = TB.state, ui = TB.ui, LANGS = TB.langs, T = TB.words;
 
-const VERSION = '2';            // shown in Settings and in the problem report: raise it with each public update
+const VERSION = '3';            // shown in Settings and in the problem report: raise it with each public update
 const API = 'https://generativelanguage.googleapis.com/v1beta';
 const MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-helium'];
 const K_KEY = 'tb-ai-key', K_MODEL = 'tb-ai-model', K_THINK = 'tb-ai-think', K_API = 'tb-ai-api', K_SHARED = 'gt-gemini-key';
@@ -1035,7 +1037,7 @@ const W = {
     step1: 'Open Google AI Studio and create a free API key.', openStudio: 'Open Google AI Studio',
     step2: 'Copy the key, come back here and paste it below.',
     keyLabel: 'Your AI key', show: 'Show the key', save: 'Save', test: 'Test the key', remove: 'Remove the key', removeSure: 'Tap again to remove',
-    keyEmpty: 'Paste your key first.', keyTesting: 'Checking the key…', keyOk: 'The key works.', keyBad: 'Google did not accept this key. Copy it again from AI Studio.',
+    keyEmpty: 'Paste your key first.', keyTesting: 'Checking the key…', keyOk: 'The key works.', keyBad: 'Google did not accept this key. Copy it again from AI Studio.', keyDenied: 'Google knows this key but refuses to answer for it. Google said:',
     keyNet: 'Couldn’t reach Google. Check your internet connection.', keySaved: 'Saved. You’re ready to talk.', keyStoreFail: 'This browser won’t save the key, so it will only last until you close the page.',
     keyGone: 'The key was removed from this device.',
     keyFine: 'The key is kept on this device only and is sent only to Google. On Google’s free plan, what you send may be used to improve its products, so keep private details out of it.',
@@ -1043,6 +1045,7 @@ const W = {
     heardNothing: 'I didn’t catch any words. Tap the mic and try again, a little closer to the phone.',
     micSilent: 'The microphone sent no sound. Close other apps that use the mic, reload this page and try again.',
     aiSlow: 'Google’s AI took too long to answer. Check your connection and try again.',
+    waiting: 'Waiting for Google’s AI… {n} s', route: 'route {n}', keyOkFast: 'The key works. Google answered in {n} s.', keyNoAnswer: 'Google accepted the key but the translator did not answer:',
     reportRow: 'Problem report', reportHint: 'If something fails, copy this and send it to whoever looks after the app. It holds no key and no conversation.', reportCopy: 'Copy', reportCopied: 'Report copied', reportSelect: 'Copying isn’t possible here. Select the text in the box instead.', aiQuota: 'Google’s free limit was reached for now. Wait a minute and try again.',
     aiNet: 'No internet connection.', aiFail: 'Google’s AI didn’t answer. Try again.', keyRow: 'AI key', keyRowHint: 'Stored on this device only.', change: 'Change',
     privacy: 'What you say or type is sent to Google’s AI to be turned into text and translated, using your own key. Your key and settings stay on this device, and the conversation is not kept once you close the page.',
@@ -1054,7 +1057,7 @@ const W = {
     step1: '打開 Google AI Studio,建立一把免費的 API 金鑰。', openStudio: '打開 Google AI Studio',
     step2: '複製金鑰,回到這裡貼在下面。',
     keyLabel: '你的 AI 金鑰', show: '顯示金鑰', save: '儲存', test: '測試金鑰', remove: '移除金鑰', removeSure: '再按一次就移除',
-    keyEmpty: '請先貼上金鑰。', keyTesting: '正在檢查金鑰…', keyOk: '金鑰可以用。', keyBad: 'Google 不接受這把金鑰,請回 AI Studio 再複製一次。',
+    keyEmpty: '請先貼上金鑰。', keyTesting: '正在檢查金鑰…', keyOk: '金鑰可以用。', keyBad: 'Google 不接受這把金鑰,請回 AI Studio 再複製一次。', keyDenied: 'Google 認得這把金鑰,但拒絕為它回應。Google 的說明:',
     keyNet: '連不上 Google,請檢查網路連線。', keySaved: '已儲存,可以開始說話了。', keyStoreFail: '這個瀏覽器不能儲存金鑰,所以關掉頁面後要再貼一次。',
     keyGone: '金鑰已從這台裝置移除。',
     keyFine: '金鑰只存在這台裝置,只會傳給 Google。使用 Google 免費方案時,你傳送的內容可能被用來改進產品,所以請不要說出私密資料。',
@@ -1062,6 +1065,7 @@ const W = {
     heardNothing: '沒有聽到說話的聲音,請靠近手機一點,再按麥克風試一次。',
     micSilent: '麥克風沒有送出聲音。請關掉其他正在用麥克風的 App,重新整理這個頁面後再試。',
     aiSlow: 'Google 的 AI 回應太久了,請檢查網路後再試。',
+    waiting: '正在等 Google 的 AI 回應…{n} 秒', route: '第 {n} 條路線', keyOkFast: '金鑰可以用,Google 在 {n} 秒內回應。', keyNoAnswer: 'Google 接受了金鑰,但翻譯沒有回應:',
     reportRow: '問題報告', reportHint: '如果有問題,把這段文字複製給維護 App 的人。裡面沒有金鑰,也沒有對話內容。', reportCopy: '複製', reportCopied: '已複製報告', reportSelect: '這裡無法複製,請直接選取框內的文字。', aiQuota: '已達 Google 免費額度的上限,請等一分鐘再試。',
     aiNet: '沒有網路連線。', aiFail: 'Google 的 AI 沒有回應,請再試一次。', keyRow: 'AI 金鑰', keyRowHint: '只存在這台裝置。', change: '更換',
     privacy: '你說的話和打的字會傳給 Google 的 AI 轉成文字並翻譯,用的是你自己的金鑰。金鑰和設定只存在這台裝置,關閉頁面後對話不會保留。',
@@ -1079,11 +1083,6 @@ const ls = {
 };
 let memKey = '';
 const getKey = () => (ls.get(K_KEY) || memKey || ls.get(K_SHARED) || '').trim();
-function modelOrder(){
-  const saved = (ls.get(K_MODEL) || '').trim();
-  return /^[A-Za-z0-9._-]{3,80}$/.test(saved) ? [saved].concat(MODELS.filter(m => m !== saved)) : MODELS.slice();
-}
-
 /* ---------- problem report: what happened, without the key or the words ---------- */
 const diagLog = [];
 function diag(what, data){
@@ -1129,6 +1128,7 @@ function callApi(path, key, payload, signal){
   });
 }
 const isKeyError = e => e.http === 401 || e.http === 403 || /UNAUTHENTICATED|PERMISSION_DENIED/.test(e.status || '') || /api key/i.test(e.message || '');
+const isDenied = e => (e.http === 403 || e.status === 'PERMISSION_DENIED') && !/api key not valid/i.test(e.message || '');   // the key is real, but Google refuses its project
 const isQuota = e => e.http === 429 || e.status === 'RESOURCE_EXHAUSTED';
 const isMissingModel = e => e.http === 404 || e.status === 'NOT_FOUND';
 const isFinal = e => !e || e.cancelled || e.network || isKeyError(e) || isQuota(e) || isMissingModel(e) || e.http >= 500;
@@ -1143,76 +1143,112 @@ function readInteraction(body){
   return out;
 }
 /* Current API (Interactions). store:false asks Google not to keep the request for later retrieval. */
-async function askInteractions(key, model, q){
+async function askInteractions(key, model, q, signal){
   const input = [{type: 'text', text: q.text}];
   if (q.audio) input.push({type: 'audio', data: q.audio, mime_type: q.mime || 'audio/wav'});
   const body = {model, store: false, input};
   if (q.schema) body.response_format = {type: 'text', mime_type: 'application/json', schema: q.schema};
   if (ls.get(K_THINK) !== '0') {
-    body.generation_config = {thinking_level: 'low'};       // quicker replies; dropped for good if Google rejects it
-    try { return readInteraction(await callApi('/interactions', key, body, q.signal)); }
+    // Least thinking the model offers = quickest reply. Dropped for good if Google rejects the setting.
+    body.generation_config = {thinking_level: model === 'gemini-3.8-flash' ? 'low' : 'minimal'};
+    try { return readInteraction(await callApi('/interactions', key, body, signal)); }
     catch (e) {
-      if (isFinal(e)) throw e;
+      if (isFinal(e) || e.status === 'EMPTY') throw e;
       delete body.generation_config;
-      const out = readInteraction(await callApi('/interactions', key, body, q.signal));
+      const out = readInteraction(await callApi('/interactions', key, body, signal));
       ls.set(K_THINK, '0');
       return out;
     }
   }
-  return readInteraction(await callApi('/interactions', key, body, q.signal));
+  return readInteraction(await callApi('/interactions', key, body, signal));
 }
-/* Older API (generateContent), still served: used only if the current one rejects the request shape. */
-async function askGenerate(key, model, q){
+/* Older API (generateContent), still fully supported: a second route when the current one is slow or refuses. */
+async function askGenerate(key, model, q, signal){
   const parts = [{text: q.text}];
   if (q.audio) parts.push({inline_data: {mime_type: q.mime || 'audio/wav', data: q.audio}});
   const payload = {contents: [{role: 'user', parts}]};
   if (q.schema) payload.generationConfig = {responseMimeType: 'application/json'};
-  const body = await callApi('/models/' + encodeURIComponent(model) + ':generateContent', key, payload, q.signal);
+  const body = await callApi('/models/' + encodeURIComponent(model) + ':generateContent', key, payload, signal);
   const c = body.candidates && body.candidates[0], ps = c && c.content && c.content.parts;
   let out = '';
   (Array.isArray(ps) ? ps : []).forEach(p => { if (p && typeof p.text === 'string' && !p.thought) out += p.text; });
   if (!out) throw {http: 200, status: 'EMPTY', message: String((c && c.finishReason) || (body.promptFeedback && body.promptFeedback.blockReason) || '')};
   return out;
 }
-async function askModel(key, model, q){
-  let refused = false;
-  if (ls.get(K_API) !== 'g') {
-    try { return await askInteractions(key, model, q); }
-    catch (e) { if (isFinal(e)) throw e; refused = true; }
-  }
-  const out = await askGenerate(key, model, q);
-  if (refused) ls.set(K_API, 'g');           // the newer API refused this shape and the older one took it
-  return out;
+
+/* The routes to an answer, best guess first. The one that answered last time goes first next time. */
+const ROUTES = [['i', 'gemini-3.8-flash'], ['g', 'gemini-3.6-flash'], ['i', 'gemini-3.5-flash-lite'], ['g', 'gemini-3.8-flash'],
+                ['i', 'gemini-3.6-flash'], ['i', 'gemini-helium'], ['g', 'gemini-3.5-flash-lite']];
+function routes(){
+  const api = ls.get(K_API), model = (ls.get(K_MODEL) || '').trim();
+  const rest = ROUTES.filter(r => !(r[0] === api && r[1] === model));
+  return (api === 'i' || api === 'g') && /^[A-Za-z0-9._-]{3,80}$/.test(model) ? [[api, model]].concat(rest) : rest;
 }
-async function ask(q){
-  const key = getKey();
-  if (!key) throw {noKey: true};
-  const ctl = new AbortController();
-  let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, 30000);
-  if (q.signal) { if (q.signal.aborted) ctl.abort(); else q.signal.addEventListener('abort', () => ctl.abort(), {once: true}); }
-  const qq = Object.assign({}, q, {signal: ctl.signal});
-  const t0 = performance.now();
-  try {
-    let first = null, quota = null;
-    for (const model of modelOrder()) {
-      try {
-        const out = await askModel(key, model, qq);
-        if (ls.get(K_MODEL) !== model) ls.set(K_MODEL, model);
-        diag('answer', {model, ms: Math.round(performance.now() - t0), audio: !!q.audio, chars: out.length});
-        return out;
-      } catch (e) {
-        if (!e || e.cancelled || e.network || isKeyError(e)) throw e;     // the next model would fail the same way
+const HEDGE_MS = 3500, TRY_MS = 20000, TOTAL_MS = 45000;
+let waiting = null;        // the "Waiting for Google… 6 s" notice while a request is slow
+function showWaiting(t0, tries){
+  const secs = Math.round((performance.now() - t0) / 1000);
+  if (secs < 3) return;
+  waiting = w('waiting').replace('{n}', secs) + (tries > 1 ? ' · ' + w('route').replace('{n}', tries) : '');
+  ui.toast(waiting, 1600);
+}
+function hideWaiting(){
+  const el = document.getElementById('toast');
+  if (waiting && el && el.textContent === waiting) el.hidden = true;
+  waiting = null;
+}
+/* Ask Google. One route starts; if it has not answered after a few seconds another starts beside it, and so on.
+   The first answer wins and the rest are cancelled, so one slow or refusing route never blocks the conversation. */
+function ask(q){
+  const key = q.key || getKey();
+  if (!key) return Promise.reject({noKey: true});
+  const list = routes(), t0 = performance.now();
+  return new Promise((resolve, reject) => {
+    let next = 0, live = 0, done = false, first = null, quota = null, hedge = 0;
+    const ctls = [];
+    const end = (fn, v) => {
+      if (done) return;
+      done = true;
+      clearTimeout(hedge); clearTimeout(total); clearInterval(clock);
+      hideWaiting();
+      ctls.forEach(c => { try { c.abort(); } catch (e) {} });
+      fn(v);
+    };
+    const total = setTimeout(() => { diag('gave up after ' + TOTAL_MS / 1000 + ' s', {tries: next}); end(reject, quota || {timeout: true, tries: next}); }, TOTAL_MS);
+    const clock = setInterval(() => showWaiting(t0, next), 1000);
+    const arm = () => { clearTimeout(hedge); if (next < list.length) hedge = setTimeout(launch, HEDGE_MS); };
+    function launch(){
+      if (done || next >= list.length) return;
+      const api = list[next][0], model = list[next][1];
+      next++; live++;
+      const ctl = new AbortController(); ctls.push(ctl);
+      let slow = false;
+      const t1 = performance.now(), cap = setTimeout(() => { slow = true; ctl.abort(); }, TRY_MS);
+      (api === 'i' ? askInteractions : askGenerate)(key, model, q, ctl.signal).then(out => {
+        clearTimeout(cap);
+        if (done) return;
+        diag('answer', {api, model, ms: Math.round(performance.now() - t1), total: Math.round(performance.now() - t0), tries: next, audio: !!q.audio, chars: out.length});
+        ls.set(K_API, api); ls.set(K_MODEL, model);
+        end(resolve, out);
+      }, e => {
+        clearTimeout(cap); live--;
+        if (done) return;
+        e = e || {};
+        if (slow) e = {timeout: true};
+        diag('route failed', Object.assign({api, model, ms: Math.round(performance.now() - t1)}, brief(e)));
+        if (isKeyError(e)) { end(reject, e); return; }          // every route would fail the same way
         first = first || e;
-        if (isQuota(e)) quota = quota || e;       // a model outside the free plan answers "limit reached": try the others
-      }
+        if (isQuota(e)) quota = quota || e;
+        if (next < list.length) { launch(); }
+        else if (!live) end(reject, quota || first);
+      });
+      arm();
     }
-    throw quota || first;
-  } catch (e) {
-    if (timedOut) { diag('timeout after 30 s'); throw {network: true, timeout: true}; }
-    throw e;
-  } finally { clearTimeout(timer); }
+    if (q.signal) { if (q.signal.aborted) { end(reject, {cancelled: true}); return; } q.signal.addEventListener('abort', () => end(reject, {cancelled: true}), {once: true}); }
+    launch();
+  });
 }
+const errLine = e => { e = e || {}; return e.timeout ? 'no answer in time' : e.network ? 'network' : [e.http, e.status, e.message].filter(Boolean).join(' ').slice(0, 160); };
 function parseLoose(txt){
   txt = String(txt).trim();
   try { return JSON.parse(txt); } catch (e) {}
@@ -1241,10 +1277,11 @@ function sample(prompt, opts){
         if (e.cancelled) throw {code: 'cancelled', message: ''};
         diag('typed line failed', brief(e));
         if (e.noKey) { openKey(w('needKey')); throw {code: 'no_key', message: ''}; }
+        if (e.timeout) throw {code: 'slow', message: errLine(e)};
         if (e.network) throw {code: 'network', message: ''};
-        if (isKeyError(e)) { openKey(w('badKey'), e.message); throw {code: 'bad_key', message: e.message}; }
-        if (isQuota(e)) throw {code: 'rate_limited', message: e.message};
-        throw {code: e.status === 'EMPTY' ? 'empty_completion' : 'upstream_error', message: e.message || ''};
+        if (isKeyError(e)) { openKey(w(isDenied(e) ? 'keyDenied' : 'badKey'), errLine(e)); throw {code: 'bad_key', message: errLine(e)}; }
+        if (isQuota(e)) throw {code: 'rate_limited', message: errLine(e)};
+        throw {code: e.status === 'EMPTY' ? 'empty_completion' : 'upstream_error', message: errLine(e)};
       }
       if (!out) throw {code: 'empty_completion', message: ''};
     }
@@ -1424,11 +1461,11 @@ const dictation = (() => {
       e = e || {};
       diag('turn failed', brief(e));
       if (e.noKey) openKey(w('needKey'));
-      else if (e.timeout) ui.toast(w('aiSlow'), 8000);
+      else if (e.timeout) ui.toast(w('aiSlow'), 9000);
       else if (e.network) ui.toast(w('aiNet'), 8000);
-      else if (isKeyError(e)) openKey(w('badKey'), e.message);
+      else if (isKeyError(e)) openKey(w(isDenied(e) ? 'keyDenied' : 'badKey'), errLine(e));
       else if (isQuota(e)) ui.toast(w('aiQuota') + detail(e), 8000);
-      else ui.toast(w('aiFail') + detail(e), 8000);
+      else ui.toast(w('aiFail') + ' ' + errLine(e), 12000);
     }
   }
   function start(opts){
@@ -1545,23 +1582,45 @@ function openKey(msg, detail){
   keyEls = {scrim, sheet, input, status, detail: detailEl, testBtn, removeBtn};
   setKeyStatus(msg, detail);
 }
+/* A real, tiny translation: proves the key, the network and the translator all work, and says how fast. */
+function tryTranslator(key){
+  const t0 = performance.now();
+  return ask({key, text: 'Translate into Traditional Chinese. Reply with the translation only.\n"""\nGood morning\n"""'})
+    .then(() => ({ok: true, secs: ((performance.now() - t0) / 1000).toFixed(1)}), e => ({ok: false, e: e || {}}));
+}
+function showTest(r){
+  if (!keyEls) return;
+  if (r.ok) setKeyStatus(w('keyOkFast').replace('{n}', r.secs));
+  else if (r.e.network && !r.e.timeout) setKeyStatus(w('keyNet'));
+  else if (isDenied(r.e)) setKeyStatus(w('keyDenied'), errLine(r.e));
+  else if (isKeyError(r.e)) setKeyStatus(w('keyBad'), r.e.message);
+  else setKeyStatus(w('keyNoAnswer'), errLine(r.e));
+}
 function saveKey(){
   const k = keyEls.input.value.trim();
   if (!k) { setKeyStatus(w('keyEmpty')); return; }
   const stored = ls.set(K_KEY, k);
   memKey = k;
-  closeKey();
-  ui.toast(w(stored ? 'keySaved' : 'keyStoreFail'), stored ? 3000 : 7000);
+  ls.del(K_API); ls.del(K_MODEL); ls.del(K_THINK);
+  setKeyStatus(w('keyTesting'));
+  keyEls.testBtn.disabled = true;
+  tryTranslator(k).then(r => {
+    if (!keyEls) return;
+    keyEls.testBtn.disabled = false;
+    if (r.ok) { closeKey(); ui.toast(w(stored ? 'keySaved' : 'keyStoreFail'), stored ? 3500 : 7000); }
+    else showTest(r);                      // the key is saved; the screen stays open to show what Google said
+  });
 }
 function testKey(){
   const k = keyEls.input.value.trim();
   if (!k) { setKeyStatus(w('keyEmpty')); return; }
   setKeyStatus(w('keyTesting'));
   keyEls.testBtn.disabled = true;
-  callApi('/models?pageSize=50', k, null).then(() => setKeyStatus(w('keyOk')), e => {
-    e = e || {};
-    setKeyStatus(e.network ? w('keyNet') : w('keyBad'), e.message);
-  }).then(() => { if (keyEls) keyEls.testBtn.disabled = false; });
+  tryTranslator(k).then(r => {              // tests what is typed, without saving it
+    if (!keyEls) return;
+    keyEls.testBtn.disabled = false;
+    showTest(r);
+  });
 }
 function removeKey(){
   if (!removeArmed) { removeArmed = true; keyEls.removeBtn.textContent = w('removeSure'); return; }
@@ -1573,6 +1632,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && keyEls) { 
 
 /* ---------- plugging into the page ---------- */
 TB.hooks.noSpeed = true;
+TB.hooks.showDetail = true;          // show Google's own words under a failed line
 TB.hooks.welcome = box => {
   if (!getKey()) box.append(ui.h('div', {class: 'chips'}, ui.h('button', {type: 'button', class: 'chip', id: 'tb-setup', onclick: () => openKey()}, w('setup'))));
 };
