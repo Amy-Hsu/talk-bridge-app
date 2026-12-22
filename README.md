@@ -34,6 +34,15 @@ A two-way live translator for a face-to-face conversation. Each person picks a l
 - iPhone:Safari 的分享按鈕 →「加入主畫面」。
 - Android:Chrome 的選單 →「加到主畫面」或「安裝應用程式」。
 
+### 沒有網路的時候
+
+頁面在有網路時打開過一次,之後沒有網路也能打開(加到主畫面後也一樣)。沒有網路時:
+
+- **常用句**(右下那一半上方的對話框按鈕):44 句旅行常用句,21 種語言都有,點一下就翻譯並朗讀。可以選「誰要說話」,對方也能挑句子回答你。
+- **我存的句子**:有網路時,在自己說過的句子下面按 ☆,這一句和它的翻譯就存在這台裝置,沒有網路也能用。出發前先把「我對花生過敏」這類句子存好。
+- 麥克風和自由打字需要網路;沒有網路時打的句子會等連線恢復後自動翻譯。
+- 常用句由 AI 撰寫,沒有經過母語人士校對。
+
 ### 常見問題
 
 | 狀況 | 怎麼辦 |
@@ -71,6 +80,15 @@ A two-way live translator for a face-to-face conversation. Each person picks a l
 - iPhone: Safari's Share button → **Add to Home Screen**.
 - Android: Chrome's menu → **Add to Home screen** or **Install app**.
 
+### With no internet
+
+Once the page has been opened with internet, it opens without it too (also from the home screen). With no internet:
+
+- **Phrasebook** (the speech-bubble button above your half): 44 travel lines in all 21 languages; tap one and it is translated and read aloud. Choose "Who is speaking?" so the other person can pick an answer too.
+- **My saved lines**: while online, tap ☆ under something you said and that line and its translation are kept on this device, ready for when there is no internet. Save lines such as "I am allergic to peanuts" before you travel.
+- The mic and free typing need internet; a line typed with no internet is translated by itself once you are back online.
+- The phrasebook was written by AI and has not been checked by native speakers.
+
 ### Troubleshooting
 
 | What happens | What to do |
@@ -88,5 +106,6 @@ A two-way live translator for a face-to-face conversation. Each person picks a l
 
 - Your key and settings are stored on your own device only. 金鑰和設定只存在你自己的裝置。
 - What you say or type is sent straight from your device to Google's AI to be turned into text and translated. This page has no server of its own and keeps no conversation. 你說的話和打的字會從你的裝置直接傳給 Google 的 AI。這個頁面沒有自己的伺服器,也不保存對話。
+- Lines you save with ☆ stay on your device until you remove them (Phrasebook → My saved lines → ✕). 你用 ☆ 存的句子會留在你的裝置上,直到你移除(常用句 → 我存的句子 → ✕)。
 - On Google's free plan, what you send may be used to improve its products, so keep private details out of it. 使用 Google 免費方案時,傳送的內容可能被用來改進產品,請不要說出私密資料。
 - A translation can be wrong. For medical, legal or money matters, check with a person who speaks both languages. 翻譯可能出錯,醫療、法律或金錢相關的事請找懂兩種語言的人確認。

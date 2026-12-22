@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Talk Bridge 話橋</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src https://generativelanguage.googleapis.com; img-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src https://generativelanguage.googleapis.com; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet">
+<link crossorigin="anonymous" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
 :root{
   /* Layout: two facing colour worlds (their coral half, my teal half) joined by a sunny scalloped bridge bar. */
@@ -298,7 +298,7 @@ const T = {
     e_refused:'The AI declined to translate this line.',
     e_off:'Translation isn’t allowed for this page. Check the page’s Permissions menu, then reload.',
     e_none:'The translator isn’t connected in this view.',
-    e_slow:'The AI took too long to answer. Try again.', e_key:'Add your AI key in Settings to translate.', e_badkey:'The AI key wasn’t accepted. Check it in Settings.', e_net:'No internet connection. Try again when you’re back online.',
+    e_slow:'The AI took too long to answer. Try again.', e_offline:'No internet. This line will be translated when you are back online.', e_key:'Add your AI key in Settings to translate.', e_badkey:'The AI key wasn’t accepted. Check it in Settings.', e_net:'No internet connection. Try again when you’re back online.',
     noVoiceFor:'This device has no {lang} voice, so those lines are shown but not read aloud.',
     m_denied:'Mic access was declined, so the mic button is off. Typing still works.',
     m_unavail:'Voice input isn’t offered for {lang} here. Type instead.',
@@ -329,7 +329,7 @@ const T = {
     e_refused:'AI 沒有翻譯這一句。',
     e_off:'這個頁面還不能使用翻譯。請到頁面的「權限」選單檢查,然後重新整理。',
     e_none:'這個畫面沒有連上翻譯功能。',
-    e_slow:'AI 回應太久了,請再試一次。', e_key:'請先到「設定」加入你的 AI 金鑰才能翻譯。', e_badkey:'AI 金鑰沒有通過,請到「設定」檢查。', e_net:'沒有網路連線,連上網路後再試一次。',
+    e_slow:'AI 回應太久了,請再試一次。', e_offline:'現在沒有網路,恢復連線後會自動翻譯這一句。', e_key:'請先到「設定」加入你的 AI 金鑰才能翻譯。', e_badkey:'AI 金鑰沒有通過,請到「設定」檢查。', e_net:'沒有網路連線,連上網路後再試一次。',
     noVoiceFor:'這台裝置沒有{lang}的語音,所以只會顯示文字,不會朗讀。',
     m_denied:'麥克風沒有獲得允許,所以按鈕已關閉。還是可以打字。',
     m_unavail:'這裡不支援{lang}的語音輸入,請改用打字。',
@@ -510,6 +510,7 @@ function errText(m){
     case 'bad_key': return t('e_badkey');
     case 'network': return t('e_net');
     case 'slow': return t('e_slow');
+    case 'offline': return t('e_offline');
     default: return t('e_generic');
   }
 }
@@ -525,6 +526,7 @@ function bubbleOut(m){
   } else if (m.srcLang !== m.dstLang) {
     el.append(h('p', {class: 'sent', lang: m.dstLang, 'data-tr': m.id}, m.tr || '…'));
   }
+  if (hooks.bubble) hooks.bubble(el, m);
   return el;
 }
 function bubbleIn(m){
@@ -647,6 +649,7 @@ function submit(side, raw, opts){
     return;
   }
   const m = {id: S.nextId++, who: side, text: text.trim(), tr: '', srcLang: src, dstLang: dst, state: 'queued', err: null, reason: null};
+  if (opts.book) m.book = true;            // sent from a ready-made phrase list
   S.msgs.push(m);
   if (S.msgs.length > 120) S.msgs.splice(0, S.msgs.length - 120);
   queue.push(m);
@@ -668,7 +671,8 @@ async function pump(){
       const m = queue.shift();
       if (m.gone) continue;
       m.state = 'working';
-      if (m.srcLang === m.dstLang) { m.tr = m.text; m.state = 'done'; }
+      const ready = m.srcLang === m.dstLang ? m.text : (hooks.lookup ? hooks.lookup(m) : '');     // a ready translation needs no AI
+      if (ready) { m.tr = ready; m.state = 'done'; }
       else await translate(m);
       if (m.gone) continue;
       renderFeeds();
@@ -866,7 +870,7 @@ function sendTyped(side){
 }
 function sendPhrase(p){
   closeSheet();
-  submit('me', p, {src: S.ui === 'zh' ? 'zh-TW' : 'en'});
+  submit('me', p, {src: S.ui === 'zh' ? 'zh-TW' : 'en', book: true});
 }
 
 /* ---------- sheets ---------- */
@@ -885,7 +889,8 @@ function openSheet(kind, opener){
     }, h('span', {class: 'flag', 'aria-hidden': 'true'}, L.flag), h('span', null, h('b', null, L.native), h('small', {lang: S.ui === 'zh' ? 'zh-Hant' : 'en'}, langName(L.code)))))));
   } else if (kind === 'phrases') {
     $('sheetTitle').textContent = t('phrases');
-    body.append(h('div', {class: 'phraselist'}, (PHRASES[S.ui] || PHRASES.en).map((p, i) => h('button', {type: 'button', class: 'chip', id: 'phrase-' + i, onclick: () => sendPhrase(p)}, p))));
+    if (hooks.phrases) hooks.phrases(body);
+    else body.append(h('div', {class: 'phraselist'}, (PHRASES[S.ui] || PHRASES.en).map((p, i) => h('button', {type: 'button', class: 'chip', id: 'phrase-' + i, onclick: () => sendPhrase(p)}, p))));
   } else {
     $('sheetTitle').textContent = t('settings');
     buildSettings(body);
@@ -1007,8 +1012,8 @@ renderFeeds();
 
 // Other builds and tests plug in here: TalkBridge.attach({sample, dictation, tts}).
 window.TalkBridge = {
-  state: S, langs: byCode, words: T, hooks, submit,
-  ui: {h, t, toast, langName, closeSheet, refresh(){ paintStatic(); renderFeeds(); if (sheetKind === 'settings') openSheet('settings'); }},
+  state: S, langs: byCode, words: T, hooks, submit, retry,
+  ui: {h, t, toast, langName, closeSheet, openSheet, refresh(){ paintStatic(); renderFeeds(); if (sheetKind === 'settings') openSheet('settings'); }},
   attach(c){ for (const k of ['sample', 'dictation', 'tts']) if (c && k in c) setCap(k, c[k]); }
 };
 
@@ -1024,9 +1029,11 @@ const TB = window.TalkBridge;
 if (!TB) return;
 const S = TB.state, ui = TB.ui, LANGS = TB.langs, T = TB.words;
 
-const VERSION = '3';            // shown in Settings and in the problem report: raise it with each public update
+const VERSION = '4';            // shown in Settings and in the problem report: raise it with each public update
 const API = 'https://generativelanguage.googleapis.com/v1beta';
 const MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-helium'];
+let netDown = false;                     // the last request could not reach Google at all
+const offNow = () => navigator.onLine === false;
 const K_KEY = 'tb-ai-key', K_MODEL = 'tb-ai-model', K_THINK = 'tb-ai-think', K_API = 'tb-ai-api', K_SHARED = 'gt-gemini-key';
 
 /* ---------- words ---------- */
@@ -1271,14 +1278,15 @@ function sample(prompt, opts){
     let out = '';
     if (hit && text.indexOf('from ' + hit.a + ' into ' + hit.b + '.') >= 0) { memo.delete(line); out = hit.tr; }
     else {
-      try { out = String(await ask({text, signal: opts.signal})).trim(); }
+      if (offNow()) throw {code: 'offline', message: ''};
+      try { out = String(await ask({text, signal: opts.signal})).trim(); setNetDown(false); }
       catch (e) {
         e = e || {};
         if (e.cancelled) throw {code: 'cancelled', message: ''};
         diag('typed line failed', brief(e));
         if (e.noKey) { openKey(w('needKey')); throw {code: 'no_key', message: ''}; }
         if (e.timeout) throw {code: 'slow', message: errLine(e)};
-        if (e.network) throw {code: 'network', message: ''};
+        if (e.network) { setNetDown(true); throw {code: offNow() || !e.timeout ? 'offline' : 'network', message: ''}; }
         if (isKeyError(e)) { openKey(w(isDenied(e) ? 'keyDenied' : 'badKey'), errLine(e)); throw {code: 'bad_key', message: errLine(e)}; }
         if (isQuota(e)) throw {code: 'rate_limited', message: errLine(e)};
         throw {code: e.status === 'EMPTY' ? 'empty_completion' : 'upstream_error', message: errLine(e)};
@@ -1470,6 +1478,7 @@ const dictation = (() => {
   }
   function start(opts){
     if (state === 'listening' || state === 'starting' || pending) return Promise.resolve();
+    if (offNow()) { micOffline(opts && opts.language); return Promise.reject({code: 'offline', message: ''}); }
     if (!getKey()) { openKey(w('needKey')); return Promise.reject({code: 'dismissed', message: 'no key yet'}); }
     try { audioCtx(); } catch (e) { diag('no audio engine', String(e)); return Promise.reject({code: 'upstream_error', message: 'no audio'}); }
     const say = opts && opts.language;
@@ -1667,6 +1676,340 @@ async function stayAwake(){
 }
 addEventListener('pointerdown', stayAwake, {once: true});
 document.addEventListener('visibilitychange', stayAwake);
+
+/* Talk Bridge, phone version: the built-in phrasebook. 44 everyday lines, the same line at the same place in
+   every language, so any language pair works with no internet. Written by AI and not checked by native
+   speakers; wording avoids forms that depend on whether the speaker is a man or a woman where the language allows.
+   build_standalone.py checks that every language has every line. */
+const PB_GROUPS = [
+  {en: 'Hello and thanks', zh: '問候與感謝', from: 0, to: 7},
+  {en: 'Understanding each other', zh: '溝通', from: 8, to: 12},
+  {en: 'Getting around', zh: '問路與交通', from: 13, to: 20},
+  {en: 'Eating', zh: '用餐', from: 21, to: 27},
+  {en: 'Shopping and staying', zh: '購物與住宿', from: 28, to: 33},
+  {en: 'Help', zh: '求助', from: 34, to: 38},
+  {en: 'Chatting', zh: '聊天', from: 39, to: 43}
+];
+const PB = {
+'en': ['Hello! Nice to meet you.', 'Good morning!', 'Goodbye! Take care.', 'Thank you very much!', 'You’re welcome.', 'Yes.', 'No.', 'I’m sorry.',
+  'I’m sorry, I don’t understand.', 'Could you say that again, more slowly?', 'Do you speak English?', 'One moment, please.', 'Could you write it down, please?',
+  'Excuse me, could you help me?', 'Where is the restroom?', 'How do I get to this place?', 'Where is the nearest bus stop?', 'Where can I buy a ticket?', 'I am lost.', 'Is it far from here?', 'Please take me to this address.',
+  'What do you recommend to eat here?', 'A table for two, please.', 'The menu, please.', 'Some water, please.', 'I have a food allergy.', 'The bill, please.', 'It was delicious!',
+  'How much is this?', 'Can I pay by card?', 'That is too expensive.', 'I’ll take this one.', 'I have a reservation.', 'What is the Wi-Fi password?',
+  'I need help!', 'Please call a doctor.', 'Please call the police.', 'I don’t feel well.', 'Where is the nearest pharmacy?',
+  'Where are you from?', 'I am from Taiwan.', 'What is your name?', 'Can we take a photo together?', 'Have a nice day!'],
+'zh-TW': ['你好!很高興認識你。', '早安!', '再見!保重。', '非常謝謝你!', '不客氣。', '是的。', '不是。', '對不起。',
+  '抱歉,我聽不懂。', '可以請你再說一次、說慢一點嗎?', '你會說英文嗎?', '請稍等一下。', '可以請你寫下來嗎?',
+  '不好意思,可以請你幫個忙嗎?', '請問洗手間在哪裡?', '請問這個地方怎麼去?', '請問最近的公車站在哪裡?', '請問哪裡可以買票?', '我迷路了。', '離這裡遠嗎?', '請帶我到這個地址。',
+  '這裡有什麼推薦的好吃的嗎?', '兩位,謝謝。', '請給我菜單。', '請給我水。', '我有食物過敏。', '麻煩結帳。', '很好吃!',
+  '請問這個多少錢?', '可以刷卡嗎?', '太貴了。', '我要這個。', '我有預約。', '請問 Wi-Fi 密碼是多少?',
+  '我需要幫忙!', '請幫我叫醫生。', '請幫我報警。', '我身體不舒服。', '請問最近的藥局在哪裡?',
+  '你是哪裡人?', '我來自台灣。', '請問你叫什麼名字?', '我們可以一起拍張照嗎?', '祝你有美好的一天!'],
+'is': ['Halló! Gaman að kynnast þér.', 'Góðan daginn!', 'Bless! Farðu vel með þig.', 'Takk kærlega fyrir!', 'Það var ekkert.', 'Já.', 'Nei.', 'Fyrirgefðu.',
+  'Fyrirgefðu, ég skil ekki.', 'Gætirðu sagt þetta aftur, aðeins hægar?', 'Talarðu ensku?', 'Augnablik, takk.', 'Gætirðu skrifað það niður?',
+  'Afsakið, gætirðu hjálpað mér?', 'Hvar er salernið?', 'Hvernig kemst ég á þennan stað?', 'Hvar er næsta strætóstoppistöð?', 'Hvar get ég keypt miða?', 'Ég rata ekki.', 'Er það langt héðan?', 'Geturðu farið með mig á þetta heimilisfang, takk?',
+  'Hverju mælir þú með að borða hér?', 'Borð fyrir tvo, takk.', 'Matseðilinn, takk.', 'Vatn, takk.', 'Ég er með fæðuofnæmi.', 'Reikninginn, takk.', 'Þetta var ljúffengt!',
+  'Hvað kostar þetta?', 'Get ég borgað með korti?', 'Þetta er of dýrt.', 'Ég tek þetta.', 'Ég er með bókun.', 'Hvert er Wi-Fi lykilorðið?',
+  'Ég þarf hjálp!', 'Vinsamlegast hringdu í lækni.', 'Vinsamlegast hringdu í lögregluna.', 'Mér líður ekki vel.', 'Hvar er næsta apótek?',
+  'Hvaðan ertu?', 'Ég er frá Taívan.', 'Hvað heitir þú?', 'Megum við taka mynd saman?', 'Eigðu góðan dag!'],
+'de': ['Hallo! Schön, Sie kennenzulernen.', 'Guten Morgen!', 'Auf Wiedersehen! Alles Gute.', 'Vielen Dank!', 'Gern geschehen.', 'Ja.', 'Nein.', 'Es tut mir leid.',
+  'Entschuldigung, ich verstehe das nicht.', 'Könnten Sie das bitte noch einmal langsamer sagen?', 'Sprechen Sie Englisch?', 'Einen Moment, bitte.', 'Könnten Sie das bitte aufschreiben?',
+  'Entschuldigung, könnten Sie mir helfen?', 'Wo ist die Toilette?', 'Wie komme ich zu diesem Ort?', 'Wo ist die nächste Bushaltestelle?', 'Wo kann ich eine Fahrkarte kaufen?', 'Ich habe mich verlaufen.', 'Ist es weit von hier?', 'Bitte bringen Sie mich zu dieser Adresse.',
+  'Was können Sie hier zum Essen empfehlen?', 'Einen Tisch für zwei, bitte.', 'Die Speisekarte, bitte.', 'Wasser, bitte.', 'Ich habe eine Lebensmittelallergie.', 'Die Rechnung, bitte.', 'Es war köstlich!',
+  'Wie viel kostet das?', 'Kann ich mit Karte zahlen?', 'Das ist zu teuer.', 'Ich nehme das hier.', 'Ich habe eine Reservierung.', 'Wie lautet das WLAN-Passwort?',
+  'Ich brauche Hilfe!', 'Bitte rufen Sie einen Arzt.', 'Bitte rufen Sie die Polizei.', 'Mir geht es nicht gut.', 'Wo ist die nächste Apotheke?',
+  'Woher kommen Sie?', 'Ich komme aus Taiwan.', 'Wie heißen Sie?', 'Können wir zusammen ein Foto machen?', 'Einen schönen Tag noch!'],
+'fr': ['Bonjour ! C’est un plaisir de vous rencontrer.', 'Bonjour !', 'Au revoir ! Prenez soin de vous.', 'Merci beaucoup !', 'Je vous en prie.', 'Oui.', 'Non.', 'Toutes mes excuses.',
+  'Pardon, je ne comprends pas.', 'Pourriez-vous répéter plus lentement, s’il vous plaît ?', 'Parlez-vous anglais ?', 'Un instant, s’il vous plaît.', 'Pourriez-vous l’écrire, s’il vous plaît ?',
+  'Excusez-moi, pourriez-vous m’aider ?', 'Où sont les toilettes ?', 'Comment aller à cet endroit ?', 'Où est l’arrêt de bus le plus proche ?', 'Où puis-je acheter un billet ?', 'Je ne retrouve plus mon chemin.', 'C’est loin d’ici ?', 'Emmenez-moi à cette adresse, s’il vous plaît.',
+  'Que me conseillez-vous de manger ici ?', 'Une table pour deux, s’il vous plaît.', 'La carte, s’il vous plaît.', 'De l’eau, s’il vous plaît.', 'J’ai une allergie alimentaire.', 'L’addition, s’il vous plaît.', 'C’était délicieux !',
+  'Combien ça coûte ?', 'Puis-je payer par carte ?', 'C’est trop cher.', 'Je prends celui-ci.', 'J’ai une réservation.', 'Quel est le mot de passe du Wi-Fi ?',
+  'J’ai besoin d’aide !', 'Appelez un médecin, s’il vous plaît.', 'Appelez la police, s’il vous plaît.', 'Je ne me sens pas bien.', 'Où est la pharmacie la plus proche ?',
+  'D’où venez-vous ?', 'Je viens de Taïwan.', 'Comment vous appelez-vous ?', 'Pouvons-nous prendre une photo ensemble ?', 'Bonne journée !'],
+'nl': ['Hallo! Leuk u te ontmoeten.', 'Goedemorgen!', 'Tot ziens! Het beste.', 'Heel erg bedankt!', 'Graag gedaan.', 'Ja.', 'Nee.', 'Het spijt me.',
+  'Sorry, ik begrijp het niet.', 'Kunt u dat nog eens zeggen, wat langzamer?', 'Spreekt u Engels?', 'Een ogenblik, alstublieft.', 'Kunt u het opschrijven, alstublieft?',
+  'Pardon, kunt u mij helpen?', 'Waar is het toilet?', 'Hoe kom ik op deze plek?', 'Waar is de dichtstbijzijnde bushalte?', 'Waar kan ik een kaartje kopen?', 'Ik ben verdwaald.', 'Is het ver hiervandaan?', 'Breng me alstublieft naar dit adres.',
+  'Wat raadt u aan om hier te eten?', 'Een tafel voor twee, alstublieft.', 'De menukaart, alstublieft.', 'Water, alstublieft.', 'Ik heb een voedselallergie.', 'De rekening, alstublieft.', 'Het was heerlijk!',
+  'Hoeveel kost dit?', 'Kan ik met een kaart betalen?', 'Dat is te duur.', 'Ik neem deze.', 'Ik heb een reservering.', 'Wat is het wifi-wachtwoord?',
+  'Ik heb hulp nodig!', 'Bel alstublieft een dokter.', 'Bel alstublieft de politie.', 'Ik voel me niet goed.', 'Waar is de dichtstbijzijnde apotheek?',
+  'Waar komt u vandaan?', 'Ik kom uit Taiwan.', 'Hoe heet u?', 'Kunnen we samen een foto maken?', 'Fijne dag nog!'],
+'es': ['¡Hola! Mucho gusto.', '¡Buenos días!', '¡Adiós! Cuídese.', '¡Muchas gracias!', 'De nada.', 'Sí.', 'No.', 'Lo siento.',
+  'Perdón, no entiendo.', '¿Podría repetirlo más despacio?', '¿Habla inglés?', 'Un momento, por favor.', '¿Podría escribirlo, por favor?',
+  'Disculpe, ¿podría ayudarme?', '¿Dónde está el baño?', '¿Cómo llego a este lugar?', '¿Dónde está la parada de autobús más cercana?', '¿Dónde puedo comprar un billete?', 'Me he perdido.', '¿Está lejos de aquí?', 'Por favor, lléveme a esta dirección.',
+  '¿Qué me recomienda para comer aquí?', 'Una mesa para dos, por favor.', 'La carta, por favor.', 'Agua, por favor.', 'Tengo una alergia alimentaria.', 'La cuenta, por favor.', '¡Estaba delicioso!',
+  '¿Cuánto cuesta esto?', '¿Puedo pagar con tarjeta?', 'Es demasiado caro.', 'Me llevo este.', 'Tengo una reserva.', '¿Cuál es la contraseña del wifi?',
+  '¡Necesito ayuda!', 'Por favor, llame a un médico.', 'Por favor, llame a la policía.', 'No me encuentro bien.', '¿Dónde está la farmacia más cercana?',
+  '¿De dónde es usted?', 'Soy de Taiwán.', '¿Cómo se llama?', '¿Podemos hacernos una foto juntos?', '¡Que tenga un buen día!'],
+'it': ['Salve! Piacere di conoscerla.', 'Buongiorno!', 'Arrivederci! Stia bene.', 'Grazie mille!', 'Prego.', 'Sì.', 'No.', 'Mi dispiace.',
+  'Mi scusi, non capisco.', 'Potrebbe ripetere più lentamente?', 'Parla inglese?', 'Un momento, per favore.', 'Potrebbe scriverlo, per favore?',
+  'Mi scusi, potrebbe aiutarmi?', 'Dov’è il bagno?', 'Come arrivo in questo posto?', 'Dov’è la fermata dell’autobus più vicina?', 'Dove posso comprare un biglietto?', 'Non trovo più la strada.', 'È lontano da qui?', 'Mi porti a questo indirizzo, per favore.',
+  'Che cosa mi consiglia di mangiare qui?', 'Un tavolo per due, per favore.', 'Il menù, per favore.', 'Dell’acqua, per favore.', 'Ho un’allergia alimentare.', 'Il conto, per favore.', 'Era delizioso!',
+  'Quanto costa questo?', 'Posso pagare con la carta?', 'È troppo caro.', 'Prendo questo.', 'Ho una prenotazione.', 'Qual è la password del Wi-Fi?',
+  'Ho bisogno di aiuto!', 'Per favore, chiami un medico.', 'Per favore, chiami la polizia.', 'Non mi sento bene.', 'Dov’è la farmacia più vicina?',
+  'Di dov’è?', 'Vengo da Taiwan.', 'Come si chiama?', 'Possiamo fare una foto insieme?', 'Buona giornata!'],
+'pt': ['Olá! Muito prazer.', 'Bom dia!', 'Adeus! Fique bem.', 'Agradeço muito!', 'De nada.', 'Sim.', 'Não.', 'Peço desculpa.',
+  'Desculpe, não percebo.', 'Pode repetir mais devagar, por favor?', 'Fala inglês?', 'Um momento, por favor.', 'Pode escrever isso, por favor?',
+  'Com licença, pode ajudar-me?', 'Onde fica a casa de banho?', 'Como chego a este lugar?', 'Onde fica a paragem de autocarro mais próxima?', 'Onde posso comprar um bilhete?', 'Não sei onde estou.', 'É longe daqui?', 'Por favor, leve-me a esta morada.',
+  'O que recomenda para comer aqui?', 'Uma mesa para dois, por favor.', 'A ementa, por favor.', 'Água, por favor.', 'Tenho uma alergia alimentar.', 'A conta, por favor.', 'Estava delicioso!',
+  'Quanto custa isto?', 'Posso pagar com cartão?', 'É muito caro.', 'Vou levar este.', 'Tenho uma reserva.', 'Qual é a palavra-passe do Wi-Fi?',
+  'Preciso de ajuda!', 'Por favor, chame um médico.', 'Por favor, chame a polícia.', 'Não me sinto bem.', 'Onde fica a farmácia mais próxima?',
+  'De onde é?', 'Sou de Taiwan.', 'Como se chama?', 'Podemos tirar uma fotografia juntos?', 'Tenha um bom dia!'],
+'da': ['Hej! Rart at møde dig.', 'Godmorgen!', 'Farvel! Pas på dig selv.', 'Mange tak!', 'Selv tak.', 'Ja.', 'Nej.', 'Det må du undskylde.',
+  'Undskyld, jeg forstår det ikke.', 'Kan du sige det igen, lidt langsommere?', 'Taler du engelsk?', 'Et øjeblik, tak.', 'Kan du skrive det ned?',
+  'Undskyld, kan du hjælpe mig?', 'Hvor er toilettet?', 'Hvordan kommer jeg hen til dette sted?', 'Hvor er det nærmeste busstoppested?', 'Hvor kan jeg købe en billet?', 'Jeg er faret vild.', 'Er det langt herfra?', 'Kør mig venligst til denne adresse.',
+  'Hvad kan du anbefale at spise her?', 'Et bord til to, tak.', 'Menukortet, tak.', 'Vand, tak.', 'Jeg har en fødevareallergi.', 'Regningen, tak.', 'Det var lækkert!',
+  'Hvad koster den her?', 'Kan jeg betale med kort?', 'Det er for dyrt.', 'Jeg tager den her.', 'Jeg har en reservation.', 'Hvad er koden til wi-fi?',
+  'Jeg har brug for hjælp!', 'Ring venligst efter en læge.', 'Ring venligst til politiet.', 'Jeg har det ikke godt.', 'Hvor er det nærmeste apotek?',
+  'Hvor kommer du fra?', 'Jeg kommer fra Taiwan.', 'Hvad hedder du?', 'Må vi tage et billede sammen?', 'Hav en god dag!'],
+'sv': ['Hej! Trevligt att träffas.', 'God morgon!', 'Hej då! Ha det bra.', 'Tack så mycket!', 'Varsågod.', 'Ja.', 'Nej.', 'Förlåt.',
+  'Ursäkta, jag förstår inte.', 'Kan du säga det igen, lite långsammare?', 'Talar du engelska?', 'Ett ögonblick, tack.', 'Kan du skriva ner det?',
+  'Ursäkta, kan du hjälpa mig?', 'Var är toaletten?', 'Hur tar jag mig till den här platsen?', 'Var ligger närmaste busshållplats?', 'Var kan jag köpa en biljett?', 'Jag har gått vilse.', 'Är det långt härifrån?', 'Kör mig till den här adressen, tack.',
+  'Vad rekommenderar du att äta här?', 'Ett bord för två, tack.', 'Menyn, tack.', 'Vatten, tack.', 'Jag har en matallergi.', 'Notan, tack.', 'Det var jättegott!',
+  'Vad kostar den här?', 'Kan jag betala med kort?', 'Det är för dyrt.', 'Jag tar den här.', 'Jag har en bokning.', 'Vad är lösenordet till wifi?',
+  'Jag behöver hjälp!', 'Ring en läkare, tack.', 'Ring polisen, tack.', 'Jag mår inte bra.', 'Var ligger närmaste apotek?',
+  'Var kommer du ifrån?', 'Jag kommer från Taiwan.', 'Vad heter du?', 'Kan vi ta ett foto tillsammans?', 'Ha en bra dag!'],
+'no': ['Hei! Hyggelig å møte deg.', 'God morgen!', 'Ha det bra! Ta vare på deg selv.', 'Tusen takk!', 'Bare hyggelig.', 'Ja.', 'Nei.', 'Beklager.',
+  'Unnskyld, jeg forstår ikke.', 'Kan du si det en gang til, litt saktere?', 'Snakker du engelsk?', 'Et øyeblikk, takk.', 'Kan du skrive det ned?',
+  'Unnskyld, kan du hjelpe meg?', 'Hvor er toalettet?', 'Hvordan kommer jeg meg til dette stedet?', 'Hvor er nærmeste bussholdeplass?', 'Hvor kan jeg kjøpe billett?', 'Jeg har gått meg vill.', 'Er det langt herfra?', 'Kjør meg til denne adressen, takk.',
+  'Hva anbefaler du å spise her?', 'Et bord for to, takk.', 'Menyen, takk.', 'Vann, takk.', 'Jeg har en matallergi.', 'Regningen, takk.', 'Det var kjempegodt!',
+  'Hva koster denne?', 'Kan jeg betale med kort?', 'Det er for dyrt.', 'Jeg tar denne.', 'Jeg har en reservasjon.', 'Hva er passordet til wifi?',
+  'Jeg trenger hjelp!', 'Ring en lege, er du snill.', 'Ring politiet, er du snill.', 'Jeg føler meg ikke bra.', 'Hvor er nærmeste apotek?',
+  'Hvor kommer du fra?', 'Jeg kommer fra Taiwan.', 'Hva heter du?', 'Kan vi ta et bilde sammen?', 'Ha en fin dag!'],
+'fi': ['Hei! Hauska tavata.', 'Hyvää huomenta!', 'Näkemiin! Voi hyvin.', 'Paljon kiitoksia!', 'Ole hyvä.', 'Kyllä.', 'Ei.', 'Olen pahoillani.',
+  'Anteeksi, en ymmärrä.', 'Voisitko sanoa sen uudelleen, hitaammin?', 'Puhutko englantia?', 'Hetkinen, kiitos.', 'Voisitko kirjoittaa sen?',
+  'Anteeksi, voisitko auttaa minua?', 'Missä on vessa?', 'Miten pääsen tähän paikkaan?', 'Missä on lähin bussipysäkki?', 'Mistä voin ostaa lipun?', 'Olen eksynyt.', 'Onko se kaukana täältä?', 'Veisitkö minut tähän osoitteeseen, kiitos.',
+  'Mitä suosittelet syötäväksi täällä?', 'Pöytä kahdelle, kiitos.', 'Ruokalista, kiitos.', 'Vettä, kiitos.', 'Minulla on ruoka-aineallergia.', 'Lasku, kiitos.', 'Se oli herkullista!',
+  'Paljonko tämä maksaa?', 'Voinko maksaa kortilla?', 'Se on liian kallis.', 'Otan tämän.', 'Minulla on varaus.', 'Mikä on Wi-Fin salasana?',
+  'Tarvitsen apua!', 'Soittakaa lääkäri, kiitos.', 'Soittakaa poliisi, kiitos.', 'En voi hyvin.', 'Missä on lähin apteekki?',
+  'Mistä olet kotoisin?', 'Olen kotoisin Taiwanista.', 'Mikä sinun nimesi on?', 'Voimmeko ottaa kuvan yhdessä?', 'Hyvää päivänjatkoa!'],
+'pl': ['Dzień dobry! Miło mi poznać.', 'Dzień dobry!', 'Do widzenia! Wszystkiego dobrego.', 'Bardzo dziękuję!', 'Proszę bardzo.', 'Tak.', 'Nie.', 'Przepraszam.',
+  'Przepraszam, nie rozumiem.', 'Czy można to powtórzyć, trochę wolniej?', 'Czy mówisz po angielsku?', 'Chwileczkę, proszę.', 'Czy można to zapisać?',
+  'Przepraszam, czy można prosić o pomoc?', 'Gdzie jest toaleta?', 'Jak dojść do tego miejsca?', 'Gdzie jest najbliższy przystanek autobusowy?', 'Gdzie mogę kupić bilet?', 'Nie wiem, gdzie jestem.', 'Czy to daleko stąd?', 'Proszę mnie zawieźć pod ten adres.',
+  'Co warto tutaj zjeść?', 'Stolik dla dwóch osób, proszę.', 'Poproszę menu.', 'Poproszę wodę.', 'Mam alergię pokarmową.', 'Poproszę rachunek.', 'To było pyszne!',
+  'Ile to kosztuje?', 'Czy mogę zapłacić kartą?', 'To za drogo.', 'Wezmę to.', 'Mam rezerwację.', 'Jakie jest hasło do Wi-Fi?',
+  'Potrzebuję pomocy!', 'Proszę wezwać lekarza.', 'Proszę wezwać policję.', 'Źle się czuję.', 'Gdzie jest najbliższa apteka?',
+  'Skąd jesteś?', 'Jestem z Tajwanu.', 'Jak masz na imię?', 'Czy możemy zrobić sobie razem zdjęcie?', 'Miłego dnia!'],
+'cs': ['Dobrý den! Těší mě.', 'Dobré ráno!', 'Na shledanou! Mějte se hezky.', 'Děkuji mnohokrát!', 'Není zač.', 'Ano.', 'Ne.', 'Je mi to líto.',
+  'Promiňte, nerozumím.', 'Můžete to prosím zopakovat pomaleji?', 'Mluvíte anglicky?', 'Okamžik, prosím.', 'Můžete mi to prosím napsat?',
+  'Promiňte, můžete mi pomoci?', 'Kde je toaleta?', 'Jak se dostanu na toto místo?', 'Kde je nejbližší autobusová zastávka?', 'Kde si mohu koupit jízdenku?', 'Nevím, kde jsem.', 'Je to odsud daleko?', 'Odvezte mě prosím na tuto adresu.',
+  'Co byste mi tu doporučili k jídlu?', 'Stůl pro dva, prosím.', 'Jídelní lístek, prosím.', 'Vodu, prosím.', 'Mám potravinovou alergii.', 'Účet, prosím.', 'Bylo to výborné!',
+  'Kolik to stojí?', 'Mohu platit kartou?', 'To je moc drahé.', 'Vezmu si tohle.', 'Mám rezervaci.', 'Jaké je heslo na Wi-Fi?',
+  'Potřebuji pomoc!', 'Zavolejte prosím lékaře.', 'Zavolejte prosím policii.', 'Není mi dobře.', 'Kde je nejbližší lékárna?',
+  'Odkud jste?', 'Jsem z Tchaj-wanu.', 'Jak se jmenujete?', 'Můžeme se spolu vyfotit?', 'Hezký den!'],
+'el': ['Γεια σας! Χαίρω πολύ.', 'Καλημέρα!', 'Αντίο! Να είστε καλά.', 'Ευχαριστώ πολύ!', 'Παρακαλώ.', 'Ναι.', 'Όχι.', 'Συγγνώμη.',
+  'Συγγνώμη, δεν καταλαβαίνω.', 'Μπορείτε να το ξαναπείτε πιο αργά;', 'Μιλάτε αγγλικά;', 'Μια στιγμή, παρακαλώ.', 'Μπορείτε να το γράψετε, παρακαλώ;',
+  'Συγγνώμη, μπορείτε να με βοηθήσετε;', 'Πού είναι η τουαλέτα;', 'Πώς πάω σε αυτό το μέρος;', 'Πού είναι η πιο κοντινή στάση λεωφορείου;', 'Πού μπορώ να αγοράσω εισιτήριο;', 'Έχω χαθεί.', 'Είναι μακριά από εδώ;', 'Πηγαίνετέ με σε αυτή τη διεύθυνση, παρακαλώ.',
+  'Τι μου προτείνετε να φάω εδώ;', 'Ένα τραπέζι για δύο, παρακαλώ.', 'Τον κατάλογο, παρακαλώ.', 'Νερό, παρακαλώ.', 'Έχω τροφική αλλεργία.', 'Τον λογαριασμό, παρακαλώ.', 'Ήταν πεντανόστιμο!',
+  'Πόσο κάνει αυτό;', 'Μπορώ να πληρώσω με κάρτα;', 'Είναι πολύ ακριβό.', 'Θα πάρω αυτό.', 'Έχω κράτηση.', 'Ποιος είναι ο κωδικός του Wi-Fi;',
+  'Χρειάζομαι βοήθεια!', 'Καλέστε έναν γιατρό, παρακαλώ.', 'Καλέστε την αστυνομία, παρακαλώ.', 'Δεν νιώθω καλά.', 'Πού είναι το πιο κοντινό φαρμακείο;',
+  'Από πού είστε;', 'Είμαι από την Ταϊβάν.', 'Πώς σας λένε;', 'Μπορούμε να βγάλουμε μια φωτογραφία μαζί;', 'Καλή σας μέρα!'],
+'tr': ['Merhaba! Tanıştığımıza memnun oldum.', 'Günaydın!', 'Hoşça kalın! Kendinize iyi bakın.', 'Çok teşekkür ederim!', 'Rica ederim.', 'Evet.', 'Hayır.', 'Özür dilerim.',
+  'Üzgünüm, anlamıyorum.', 'Daha yavaş tekrar eder misiniz?', 'İngilizce biliyor musunuz?', 'Bir dakika, lütfen.', 'Yazar mısınız, lütfen?',
+  'Affedersiniz, bana yardım eder misiniz?', 'Tuvalet nerede?', 'Bu yere nasıl gidebilirim?', 'En yakın otobüs durağı nerede?', 'Nereden bilet alabilirim?', 'Kayboldum.', 'Buradan uzak mı?', 'Lütfen beni bu adrese götürün.',
+  'Burada ne yememi önerirsiniz?', 'İki kişilik bir masa, lütfen.', 'Menü, lütfen.', 'Su, lütfen.', 'Gıda alerjim var.', 'Hesap, lütfen.', 'Çok lezzetliydi!',
+  'Bu ne kadar?', 'Kartla ödeyebilir miyim?', 'Bu çok pahalı.', 'Bunu alıyorum.', 'Rezervasyonum var.', 'Wi-Fi şifresi nedir?',
+  'Yardıma ihtiyacım var!', 'Lütfen bir doktor çağırın.', 'Lütfen polisi arayın.', 'Kendimi iyi hissetmiyorum.', 'En yakın eczane nerede?',
+  'Nerelisiniz?', 'Tayvanlıyım.', 'Adınız ne?', 'Birlikte fotoğraf çekilebilir miyiz?', 'İyi günler!'],
+'ja': ['こんにちは!はじめまして。', 'おはようございます!', 'さようなら!お元気で。', 'どうもありがとうございます!', 'どういたしまして。', 'はい。', 'いいえ。', 'ごめんなさい。',
+  'すみません、わかりません。', 'もう一度、ゆっくり言っていただけますか?', '英語を話せますか?', '少々お待ちください。', '書いていただけますか?',
+  'すみません、手伝っていただけますか?', 'お手洗いはどこですか?', 'この場所へはどう行けばいいですか?', '一番近いバス停はどこですか?', '切符はどこで買えますか?', '道に迷いました。', 'ここから遠いですか?', 'この住所までお願いします。',
+  'ここのおすすめの料理は何ですか?', '二名でお願いします。', 'メニューをお願いします。', 'お水をお願いします。', '食物アレルギーがあります。', 'お会計をお願いします。', 'とてもおいしかったです!',
+  'これはいくらですか?', 'カードで払えますか?', '高すぎます。', 'これをください。', '予約しています。', 'Wi-Fiのパスワードは何ですか?',
+  '助けてください!', '医者を呼んでください。', '警察を呼んでください。', '気分が悪いです。', '一番近い薬局はどこですか?',
+  'どちらのご出身ですか?', '台湾から来ました。', 'お名前は何ですか?', '一緒に写真を撮ってもいいですか?', 'よい一日を!'],
+'ko': ['안녕하세요! 만나서 반갑습니다.', '좋은 아침이에요!', '안녕히 계세요! 건강하세요.', '정말 감사합니다!', '천만에요.', '네.', '아니요.', '죄송합니다.',
+  '죄송해요, 이해하지 못했어요.', '좀 더 천천히 다시 말씀해 주시겠어요?', '영어 할 줄 아세요?', '잠시만요.', '적어 주시겠어요?',
+  '실례합니다, 좀 도와주시겠어요?', '화장실이 어디예요?', '이곳에 어떻게 가나요?', '가장 가까운 버스 정류장이 어디예요?', '표는 어디에서 살 수 있어요?', '길을 잃었어요.', '여기서 멀어요?', '이 주소로 가 주세요.',
+  '여기서 뭘 먹으면 좋을까요?', '두 명 자리 부탁합니다.', '메뉴판 주세요.', '물 좀 주세요.', '음식 알레르기가 있어요.', '계산서 주세요.', '정말 맛있었어요!',
+  '이거 얼마예요?', '카드로 계산할 수 있어요?', '너무 비싸요.', '이걸로 할게요.', '예약했어요.', '와이파이 비밀번호가 뭐예요?',
+  '도와주세요!', '의사를 불러 주세요.', '경찰을 불러 주세요.', '몸이 안 좋아요.', '가장 가까운 약국이 어디예요?',
+  '어디에서 오셨어요?', '저는 대만에서 왔어요.', '성함이 어떻게 되세요?', '같이 사진 찍어도 될까요?', '좋은 하루 보내세요!'],
+'th': ['สวัสดี ยินดีที่ได้รู้จัก', 'อรุณสวัสดิ์', 'ลาก่อน ดูแลตัวเองด้วยนะ', 'ขอบคุณมาก', 'ไม่เป็นไร', 'ใช่', 'ไม่ใช่', 'ขอโทษ',
+  'ขอโทษ ฉันไม่เข้าใจ', 'ช่วยพูดอีกครั้งช้า ๆ ได้ไหม', 'คุณพูดภาษาอังกฤษได้ไหม', 'รอสักครู่', 'ช่วยเขียนให้หน่อยได้ไหม',
+  'ขอโทษ ช่วยฉันหน่อยได้ไหม', 'ห้องน้ำอยู่ที่ไหน', 'ไปที่นี่ได้อย่างไร', 'ป้ายรถเมล์ที่ใกล้ที่สุดอยู่ที่ไหน', 'ซื้อตั๋วได้ที่ไหน', 'ฉันหลงทาง', 'ไกลจากที่นี่ไหม', 'ช่วยพาฉันไปที่อยู่นี้หน่อย',
+  'ที่นี่มีอะไรอร่อยแนะนำบ้าง', 'ขอโต๊ะสำหรับสองคน', 'ขอเมนูหน่อย', 'ขอน้ำเปล่าหน่อย', 'ฉันแพ้อาหาร', 'เช็กบิลด้วย', 'อร่อยมาก',
+  'อันนี้ราคาเท่าไร', 'จ่ายด้วยบัตรได้ไหม', 'แพงเกินไป', 'เอาอันนี้', 'ฉันจองไว้แล้ว', 'รหัส Wi-Fi คืออะไร',
+  'ช่วยด้วย', 'ช่วยเรียกหมอให้หน่อย', 'ช่วยเรียกตำรวจให้หน่อย', 'ฉันรู้สึกไม่สบาย', 'ร้านขายยาที่ใกล้ที่สุดอยู่ที่ไหน',
+  'คุณมาจากที่ไหน', 'ฉันมาจากไต้หวัน', 'คุณชื่ออะไร', 'ถ่ายรูปด้วยกันได้ไหม', 'ขอให้เป็นวันที่ดี'],
+'vi': ['Xin chào! Rất vui được gặp bạn.', 'Chào buổi sáng!', 'Tạm biệt! Giữ gìn sức khỏe nhé.', 'Cảm ơn rất nhiều!', 'Không có gì.', 'Vâng.', 'Không.', 'Tôi xin lỗi.',
+  'Xin lỗi, tôi không hiểu.', 'Bạn có thể nói lại chậm hơn được không?', 'Bạn có nói tiếng Anh không?', 'Xin chờ một chút.', 'Bạn có thể viết ra giúp tôi được không?',
+  'Xin lỗi, bạn có thể giúp tôi được không?', 'Nhà vệ sinh ở đâu?', 'Làm sao để đến chỗ này?', 'Trạm xe buýt gần nhất ở đâu?', 'Tôi có thể mua vé ở đâu?', 'Tôi bị lạc đường.', 'Có xa đây không?', 'Làm ơn đưa tôi đến địa chỉ này.',
+  'Ở đây có món gì ngon, bạn giới thiệu giúp tôi?', 'Cho tôi một bàn hai người.', 'Cho tôi xem thực đơn.', 'Cho tôi xin nước.', 'Tôi bị dị ứng thức ăn.', 'Cho tôi tính tiền.', 'Món ăn rất ngon!',
+  'Cái này bao nhiêu tiền?', 'Tôi trả bằng thẻ được không?', 'Đắt quá.', 'Tôi lấy cái này.', 'Tôi đã đặt chỗ trước.', 'Mật khẩu Wi-Fi là gì?',
+  'Tôi cần giúp đỡ!', 'Làm ơn gọi bác sĩ.', 'Làm ơn gọi cảnh sát.', 'Tôi thấy không khỏe.', 'Hiệu thuốc gần nhất ở đâu?',
+  'Bạn đến từ đâu?', 'Tôi đến từ Đài Loan.', 'Bạn tên là gì?', 'Chúng ta chụp ảnh chung được không?', 'Chúc bạn một ngày tốt lành!']
+};
+
+/* ---------- offline mode ----------
+   With no internet the AI cannot be reached, so free speech and free typing wait. What still works:
+   the built-in phrasebook (phrasebook.js), lines the user saved while online, and the device's own voice.
+   sw.js keeps a copy of the page on the device so it opens with no internet. */
+const OW = {
+  en: {
+    pill: 'Offline', pillTitle: 'No internet: open the phrasebook',
+    wentOff: 'No internet. The phrasebook and your saved lines still work.', backOn: 'Back online.',
+    micOff: 'The mic needs internet. Pick a line from the phrasebook instead.',
+    who: 'Who is speaking?', worksOff: 'These lines are built in, so they work with no internet. Tap one to say it.',
+    mine: 'My saved lines', noMine: 'Save a line while online (the ☆ under your message) and it will work offline too.',
+    save: '☆ Save for offline', saved: '★ Saved for offline', savedToast: 'Saved. This line now works with no internet.', unsaved: 'Removed from your saved lines.',
+    full: 'You have 150 saved lines. Remove one first.', del: 'Remove',
+    row: 'Offline use', rowHint: 'With no internet, the phrasebook (44 lines in 21 languages) and your saved lines still translate. The mic and free typing need internet.',
+    ready: 'Ready: this page opens with no internet', notYet: 'Not stored yet: open this page once with internet', noSW: 'This browser cannot store the page',
+    welcome: 'No internet right now. Open the phrasebook to keep talking.', open: 'Open the phrasebook'
+  },
+  zh: {
+    pill: '離線', pillTitle: '沒有網路:打開常用句',
+    wentOff: '現在沒有網路。常用句和你存的句子還是可以用。', backOn: '網路恢復了。',
+    micOff: '麥克風需要網路。請改從常用句挑一句。',
+    who: '誰要說話?', worksOff: '這些句子已內建,沒有網路也能用。點一下就說出去。',
+    mine: '我存的句子', noMine: '有網路時在自己的訊息下按 ☆ 存起來,沒有網路時也能用。',
+    save: '☆ 存起來離線用', saved: '★ 已存,離線可用', savedToast: '已存好,這一句沒有網路也能用。', unsaved: '已從你存的句子移除。',
+    full: '已經存了 150 句,請先移除一句。', del: '移除',
+    row: '離線使用', rowHint: '沒有網路時,常用句(44 句、21 種語言)和你存的句子仍然可以翻譯;麥克風和自由打字需要網路。',
+    ready: '已就緒:沒有網路也能打開這個頁面', notYet: '尚未存好:請先在有網路時打開一次', noSW: '這個瀏覽器無法把頁面存起來',
+    welcome: '現在沒有網路,打開常用句就能繼續聊。', open: '打開常用句'
+  }
+};
+const ow = k => (OW[S.ui] && OW[S.ui][k]) || OW.en[k] || k;
+const norm = s => { s = String(s || '').toLowerCase(); try { s = s.normalize('NFKC'); } catch (e) {} return s.replace(/[\s\p{P}\p{S}]+/gu, ''); };
+
+const pbIndex = {};
+Object.keys(PB).forEach(code => { const map = pbIndex[code] = new Map(); PB[code].forEach((p, i) => { const n = norm(p); if (!map.has(n)) map.set(n, i); }); });
+const bookLine = (src, dst, text) => { const i = pbIndex[src] && pbIndex[src].get(norm(text)); return i === undefined || !PB[dst] ? '' : PB[dst][i]; };
+
+/* Saved lines: only what the user chose to keep, on this device. */
+const K_SAVED = 'tb-saved-v1', SAVED_MAX = 150;
+let savedList = [];
+try { const v = JSON.parse(ls.get(K_SAVED) || '[]'); if (Array.isArray(v)) savedList = v.filter(x => x && x.s && x.d && x.a && x.b).slice(0, SAVED_MAX); } catch (e) {}
+const keepSaved = () => ls.set(K_SAVED, JSON.stringify(savedList));
+function savedLine(src, dst, text){
+  const n = norm(text);
+  for (const x of savedList) {
+    if (x.s === src && x.d === dst && norm(x.a) === n) return x.b;
+    if (x.s === dst && x.d === src && norm(x.b) === n) return x.a;
+  }
+  return '';
+}
+const savedAt = m => savedList.findIndex(x => x.s === m.srcLang && x.d === m.dstLang && norm(x.a) === norm(m.text));
+function toggleSaved(m){
+  const i = savedAt(m);
+  if (i >= 0) { savedList.splice(i, 1); keepSaved(); ui.toast(ow('unsaved'), 2500); }
+  else if (savedList.length >= SAVED_MAX) { ui.toast(ow('full'), 4000); return; }
+  else { savedList.unshift({s: m.srcLang, d: m.dstLang, a: m.text, b: m.tr}); keepSaved(); ui.toast(ow('savedToast'), 3000); }
+  ui.refresh();
+}
+
+/* A ready translation, if there is one. Saved lines always count; the phrasebook answers for lines picked
+   from it, and for typed lines only while the AI cannot be reached (online, the AI knows the conversation). */
+TB.hooks.lookup = m => savedLine(m.srcLang, m.dstLang, m.text) || ((m.book || offNow() || netDown) ? bookLine(m.srcLang, m.dstLang, m.text) : '');
+
+TB.hooks.bubble = (el, m) => {
+  if (m.state !== 'done' || !m.tr || m.srcLang === m.dstLang || bookLine(m.srcLang, m.dstLang, m.text)) return;
+  const on = savedAt(m) >= 0;
+  el.append(ui.h('button', {type: 'button', class: 'tb-save', 'aria-pressed': String(on), onclick: () => toggleSaved(m)}, ow(on ? 'saved' : 'save')));
+};
+
+/* The phrasebook sheet: pick who is speaking, then tap a line. */
+let pbSide = 'me';
+function sayLine(side, text){ ui.closeSheet(); TB.submit(side, text, {book: true}); }
+function hintFor(i, code){ const mine = S.ui === 'zh' ? 'zh-TW' : 'en'; return code === mine ? '' : PB[mine][i]; }
+TB.hooks.phrases = body => {
+  const paint = () => {
+    body.textContent = '';
+    const src = S[pbSide], dst = S[pbSide === 'me' ? 'them' : 'me'];
+    body.append(ui.h('p', {class: 'tb-pbnote'}, ow('who')));
+    body.append(ui.h('div', {class: 'tb-pbseg'}, ['me', 'them'].map(side => ui.h('button', {type: 'button', id: 'tb-pb-' + side, 'aria-pressed': String(pbSide === side), lang: S[side], onclick: () => { pbSide = side; paint(); }},
+      ui.h('span', {'aria-hidden': 'true'}, LANGS[S[side]].flag + ' '), LANGS[S[side]].native))));
+    body.append(ui.h('p', {class: 'tb-pbnote'}, ow('worksOff')));
+    const mine = savedList.filter(x => (x.s === src && x.d === dst) || (x.s === dst && x.d === src));
+    body.append(ui.h('h3', {class: 'tb-pbh'}, ow('mine')));
+    if (!mine.length) body.append(ui.h('p', {class: 'tb-pbnote'}, ow('noMine')));
+    else body.append(ui.h('div', {class: 'phraselist'}, mine.map(x => {
+      const text = x.s === src ? x.a : x.b, hint = x.s === src ? x.b : x.a;
+      return ui.h('div', {class: 'tb-row'},
+        ui.h('button', {type: 'button', class: 'chip', lang: src, onclick: () => sayLine(pbSide, text)}, text, ui.h('small', {lang: dst}, hint)),
+        ui.h('button', {type: 'button', class: 'tb-del', 'aria-label': ow('del'), title: ow('del'), onclick: () => { savedList.splice(savedList.indexOf(x), 1); keepSaved(); paint(); ui.refresh(); }}, '✕'));
+    })));
+    PB_GROUPS.forEach(g => {
+      body.append(ui.h('h3', {class: 'tb-pbh'}, g[S.ui === 'zh' ? 'zh' : 'en']));
+      const list = ui.h('div', {class: 'phraselist'});
+      for (let i = g.from; i <= g.to; i++) {
+        const hint = hintFor(i, src);
+        list.append(ui.h('button', {type: 'button', class: 'chip', id: 'tb-line-' + i, lang: src, onclick: () => sayLine(pbSide, PB[src][i])}, PB[src][i], hint ? ui.h('small', null, hint) : null));
+      }
+      body.append(list);
+    });
+  };
+  paint();
+};
+function openBook(side){ pbSide = side === 'them' ? 'them' : 'me'; ui.openSheet('phrases', document.getElementById('phraseBtn')); }
+function micOffline(say){
+  ui.toast(ow('micOff'), 5000);
+  openBook(LANGS[S.me].say === say ? 'me' : 'them');
+}
+
+/* The "Offline" pill beside the language button, and what happens as the connection comes and goes. */
+const pill = ui.h('button', {type: 'button', class: 'tb-off', id: 'tb-offline', hidden: true, onclick: () => openBook('me')});
+(() => {
+  const head = document.querySelector('#panel-me .phead'), status = document.getElementById('status-me');
+  if (head && status) head.insertBefore(pill, status);
+  const css = document.createElement('style');
+  css.textContent = '.tb-off{flex:none;padding:6px 11px;border-radius:999px;background:var(--ink);color:var(--sun);font-weight:750;font-size:.8rem;white-space:nowrap}'
+    + '.tb-off[hidden]{display:none}'
+    + '.tb-save{display:block;margin-top:6px;padding:4px 0;color:var(--ink-soft);font-size:.82rem;font-weight:650;text-align:left}'
+    + '.tb-save[aria-pressed="true"]{color:var(--ink)}'
+    + '.tb-pbseg{display:flex;gap:8px;margin:6px 0 10px}.tb-pbseg button{flex:1;min-height:46px;padding:8px 10px;border-radius:14px;background:rgba(35,19,70,.07);font-weight:700}'
+    + '.tb-pbseg button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}'
+    + '.tb-pbh{margin:16px 2px 7px;font-size:.84rem;font-weight:800;letter-spacing:.03em;color:var(--ink-soft)}'
+    + '.tb-pbnote{margin:0 2px 6px;font-size:.9rem;color:var(--ink-soft)}'
+    + '.phraselist .chip small{display:block;margin-top:2px;font-weight:500;font-size:.84rem;color:var(--ink-soft)}'
+    + '.tb-row{display:flex;gap:6px;align-items:stretch}.tb-row .chip{flex:1;min-width:0}'
+    + '.tb-del{flex:none;width:44px;border-radius:14px;background:rgba(35,19,70,.07);font-weight:800}';
+  document.head.append(css);
+})();
+function paintOffline(){
+  const off = offNow() || netDown;
+  pill.hidden = !off;
+  pill.textContent = ow('pill'); pill.title = ow('pillTitle');
+  document.documentElement.toggleAttribute('data-offline', off);
+}
+function setNetDown(v){ if (netDown === v) return; netDown = v; paintOffline(); if (v && !offNow()) ui.toast(ow('wentOff'), 5000); }
+function retryWaiting(){
+  S.msgs.filter(m => m.state === 'error' && (m.err === 'offline' || m.err === 'network')).forEach(m => TB.retry(m));
+}
+window.addEventListener('offline', () => { diag('offline'); paintOffline(); ui.toast(ow('wentOff'), 5000); ui.refresh(); });
+window.addEventListener('online', () => { diag('online'); netDown = false; paintOffline(); ui.toast(ow('backOn'), 2500); ui.refresh(); retryWaiting(); });
+
+const prevWelcome = TB.hooks.welcome, prevSettings = TB.hooks.settings;
+TB.hooks.welcome = box => {
+  paintOffline();
+  if (offNow() || netDown) {
+    box.append(ui.h('p', {class: 'note'}, ow('welcome')),
+      ui.h('div', {class: 'chips'}, ui.h('button', {type: 'button', class: 'chip', id: 'tb-open-book', onclick: () => openBook('me')}, ow('open'))));
+    return;                                   // the key button is no use without internet
+  }
+  if (prevWelcome) prevWelcome(box);
+};
+let swState = 'serviceWorker' in navigator ? 'notYet' : 'noSW';
+TB.hooks.settings = body => {
+  paintOffline();                           // the app language may just have changed
+  const state = ui.h('span', {class: 'fine', id: 'tb-offline-state'}, ow(swState));
+  body.append(ui.h('div', {class: 'srow'}, ui.h('div', {class: 'lab'}, ui.h('b', null, ow('row')), ui.h('small', null, ow('rowHint')), state)));
+  if (prevSettings) prevSettings(body);
+};
+function checkStored(){
+  if (!('caches' in window)) return;
+  caches.match('./', {ignoreSearch: true}).then(r => { if (r) { swState = 'ready'; const el = document.getElementById('tb-offline-state'); if (el) el.textContent = ow('ready'); } }).catch(() => {});
+}
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    diag('offline copy', {scope: reg.scope.replace(/^https?:\/\/[^/]+/, '')});
+    navigator.serviceWorker.ready.then(() => setTimeout(checkStored, 800));
+  }, e => { diag('offline copy failed', String(e && e.message || e).slice(0, 120)); });
+  checkStored();
+}
+paintOffline();
+ui.refresh();
 
 TB.keyScreen = openKey;
 TB.report = report;
