@@ -38,7 +38,7 @@ A two-way live translator for a face-to-face conversation. Each person picks a l
 
 頁面在有網路時打開過一次,之後沒有網路也能打開(加到主畫面後也一樣)。沒有網路時:
 
-- **常用句**(右下那一半上方的對話框按鈕):44 句旅行常用句,21 種語言都有,點一下就翻譯並朗讀。可以選「誰要說話」,對方也能挑句子回答你。
+- **常用句**(右下那一半上方的對話框按鈕):86 句旅行常用句,21 種語言都有,點一下就翻譯並朗讀。可以選「誰要說話」,對方也能挑句子回答你。
 - **我存的句子**:有網路時,在自己說過的句子下面按 ☆,這一句和它的翻譯就存在這台裝置,沒有網路也能用。出發前先把「我對花生過敏」這類句子存好。
 - 麥克風和自由打字需要網路;沒有網路時打的句子會等連線恢復後自動翻譯。
 - 常用句由 AI 撰寫,沒有經過母語人士校對。
@@ -84,7 +84,7 @@ A two-way live translator for a face-to-face conversation. Each person picks a l
 
 Once the page has been opened with internet, it opens without it too (also from the home screen). With no internet:
 
-- **Phrasebook** (the speech-bubble button above your half): 44 travel lines in all 21 languages; tap one and it is translated and read aloud. Choose "Who is speaking?" so the other person can pick an answer too.
+- **Phrasebook** (the speech-bubble button above your half): 86 travel lines in all 21 languages; tap one and it is translated and read aloud. Choose "Who is speaking?" so the other person can pick an answer too.
 - **My saved lines**: while online, tap ☆ under something you said and that line and its translation are kept on this device, ready for when there is no internet. Save lines such as "I am allergic to peanuts" before you travel.
 - The mic and free typing need internet; a line typed with no internet is translated by itself once you are back online.
 - The phrasebook was written by AI and has not been checked by native speakers.
